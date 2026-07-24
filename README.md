@@ -50,14 +50,40 @@ The cascade-delete order and table list mirror
 
 > Restart the dev server after editing `.env.local` — Next.js reads env vars at startup.
 
-## Deploy (Cloudflare Pages)
+## Deploy (Cloudflare Pages — Git integration, recommended)
+
+This project builds with `@cloudflare/next-on-pages`, which requires a Linux build
+environment. **On Windows the local `next-on-pages` build fails** (it can't spawn the
+Vercel CLI), so deploy via Cloudflare's Git integration, which builds on Linux.
+
+The repo root **is** this app (git was initialised inside `Admin dashboard/`), so the
+Pages "root directory" is `/`.
+
+1. Push this branch (e.g. `admin` on `reshmalb/Cookie`).
+2. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git** →
+   pick the repo and the branch.
+3. Build settings:
+   - **Framework preset:** None
+   - **Build command:** `npx @cloudflare/next-on-pages@1`
+   - **Build output directory:** `.vercel/output/static`
+   - **Root directory:** `/`
+4. Settings → **Functions → Compatibility flags:** add `nodejs_compat_v2`
+   (Compatibility date `2026-03-23` or later). These also live in `wrangler.toml`.
+5. Settings → **Environment variables** (Production and Preview):
+   | Name | Value |
+   | ---- | ----- |
+   | `ADMIN_SECRET` | login password for this dashboard (mark as secret) |
+   | `WORKER_BASE_URL` | `https://manager.consentbit.com` (prod) or the test worker URL |
+   | `WORKER_ADMIN_KEY` | the consent-manager Worker's `ADMIN_SECRET` (mark as secret) |
+   | `NODE_VERSION` | `20` |
+6. Deploy. Re-deploys happen automatically on every push to the connected branch.
+
+### Alternative: direct upload (needs a Linux/WSL/macOS machine)
 
 ```bash
 npm run pages:build
-wrangler pages deploy .vercel/output/static --project-name consentbit-admin
-wrangler pages secret put ADMIN_SECRET       # login password for this dashboard
-wrangler pages secret put WORKER_ADMIN_KEY   # the consent-manager Worker's ADMIN_SECRET
-# set WORKER_BASE_URL as a plain env var in the Pages project settings
+npx wrangler pages deploy .vercel/output/static --project-name consentbit-admin
 ```
 
-Put the deployment behind **Cloudflare Access** — this tool can delete any user's data.
+> **Put the deployment behind Cloudflare Access** (Settings → Access) — this tool can
+> delete any user's data. The `ADMIN_SECRET` login is a second layer, not the only one.

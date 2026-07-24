@@ -1,8 +1,10 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+export const runtime = "edge";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Shell from "@/components/Shell";
 
 interface SiteRow {
@@ -26,8 +28,9 @@ function fmt(s: string | null) {
   return isNaN(d.getTime()) ? s : d.toLocaleString();
 }
 
-export default function UserDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export default function UserDetailPage() {
+  const params = useParams<{ id: string }>();
+  const id = String(params?.id || "");
   const router = useRouter();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
