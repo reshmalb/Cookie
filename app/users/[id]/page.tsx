@@ -1,0 +1,400 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import Shell from "@/components/Shell";
+
+interface SiteRow {
+  id: string; name: string; domain: string; platform: string; rawPlatform: string | null;
+  verified: number; isLegacy: number; legacySource: string | null; createdAt: string | null;
+}
+interface Sub { id: string; stripeSubscriptionId: string | null; planType: string; interval: string; status: string; currentPeriodEnd: string | null; amountCents: number | null; licenseKey: string | null; }
+interface Org { id: string; name: string; createdAt: string | null; sites: SiteRow[]; subscriptions: Sub[]; }
+interface Detail {
+  id: string; email: string; name: string | null; createdAt: string | null; updatedAt: string | null;
+  orgCount: number; siteCount: number; platforms: string[];
+  organizations: Org[];
+  memberOf: { organizationId: string; role: string; joinedAt: string | null }[];
+  sessionCount: number;
+  feedback: { id: string; message: string; createdAt: string | null }[];
+}
+
+function fmt(s: string | null) {
+  if (!s) return "—";
+  const d = new Date(s.replace(" ", "T") + (s.includes("Z") ? "" : "Z"));
+  return isNaN(d.getTime()) ? s : d.toLocaleString();
+}
+
+export default function UserDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const router = useRouter();
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  // edit state
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // delete-user state
+  const [showDelete, setShowDelete] = useState(false);
+  const [confirmEmail, setConfirmEmail] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  // delete-sites state
+  const [selectedSites, setSelectedSites] = useState<Set<string>>(new Set());
+  const [showDeleteSites, setShowDeleteSites] = useState(false);
+  const [deletingSites, setDeletingSites] = useState(false);
+
+  async function load() {
+    setError("");
+    try {
+      const res = await fetch(`/api/users/${id}`);
+      const j = (await res.json()) as Detail & { error?: string };
+      if (!res.ok) throw new Error(j.error || "Failed to load");
+      setDetail(j);
+      setName(j.name || "");
+      setEmail(j.email);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
+
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch(`/api/users/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email }),
+      });
+      const j = (await res.json()) as { user?: Detail; error?: string };
+      if (!res.ok) throw new Error(j.error || "Save failed");
+      setDetail(j.user!);
+      setEditing(false);
+      setNotice("User updated.");
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function doDelete() {
+    if (!detail) return;
+    setDeleting(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/users/${id}?confirm=${encodeURIComponent(confirmEmail)}`, {
+        method: "DELETE",
+      });
+      const j = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(j.error || "Delete failed");
+      router.replace("/users");
+    } catch (e: any) {
+      setError(e.message);
+      setDeleting(false);
+    }
+  }
+
+  function toggleSite(siteId: string) {
+    setSelectedSites((prev) => {
+      const next = new Set(prev);
+      if (next.has(siteId)) next.delete(siteId);
+      else next.add(siteId);
+      return next;
+    });
+  }
+
+  function toggleAllSites(siteIds: string[], checked: boolean) {
+    setSelectedSites((prev) => {
+      const next = new Set(prev);
+      for (const sid of siteIds) {
+        if (checked) next.add(sid);
+        else next.delete(sid);
+      }
+      return next;
+    });
+  }
+
+  async function doDeleteSites() {
+    if (!selectedSites.size) return;
+    setDeletingSites(true);
+    setError("");
+    setNotice("");
+    try {
+      const ids = [...selectedSites].join(",");
+      const res = await fetch(`/api/sites?ids=${encodeURIComponent(ids)}`, { method: "DELETE" });
+      const j = (await res.json()) as { error?: string; sites?: { domain: string }[] };
+      if (!res.ok) throw new Error(j.error || "Delete failed");
+      const count = j.sites?.length ?? selectedSites.size;
+      setNotice(`Deleted ${count} site${count === 1 ? "" : "s"} and all their data.`);
+      setSelectedSites(new Set());
+      setShowDeleteSites(false);
+      await load();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setDeletingSites(false);
+    }
+  }
+
+  if (error && !detail) {
+    return (
+      <Shell>
+        <Link className="back-link" href="/users">← Back to users</Link>
+        <div className="notice err">{error}</div>
+      </Shell>
+    );
+  }
+
+  if (!detail) {
+    return (
+      <Shell>
+        <div className="loading-block"><span className="spinner" /> Loading user…</div>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell>
+      <Link className="back-link" href="/users">← Back to users</Link>
+
+      <div className="page-head">
+        <div>
+          <h1>{detail.name || detail.email}</h1>
+          <p className="mono">{detail.id}</p>
+        </div>
+        <div className="chip-row">
+          {!editing && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
+          <button className="btn danger" onClick={() => setShowDelete(true)}>Delete everywhere</button>
+        </div>
+      </div>
+
+      {notice && <div className="notice ok">{notice}</div>}
+      {error && <div className="notice err">{error}</div>}
+
+      {/* Profile / edit */}
+      <div className="card">
+        {editing ? (
+          <>
+            <label className="field">
+              <span className="lbl">Name</span>
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label className="field">
+              <span className="lbl">Email</span>
+              <input className="input" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
+            <div className="chip-row">
+              <button className="btn primary" onClick={save} disabled={saving}>
+                {saving ? <span className="spinner" /> : "Save changes"}
+              </button>
+              <button className="btn" onClick={() => { setEditing(false); setName(detail.name || ""); setEmail(detail.email); }}>Cancel</button>
+            </div>
+          </>
+        ) : (
+          <div className="kv">
+            <div className="k">Email</div><div>{detail.email}</div>
+            <div className="k">Name</div><div>{detail.name || "—"}</div>
+            <div className="k">Platforms</div>
+            <div className="chip-row">
+              {detail.platforms.length
+                ? detail.platforms.map((p) => <span key={p} className={`badge ${p}`}>{p}</span>)
+                : <span className="badge muted">no sites</span>}
+            </div>
+            <div className="k">Organizations</div><div>{detail.orgCount}</div>
+            <div className="k">Sites</div><div>{detail.siteCount}</div>
+            <div className="k">Active sessions</div><div>{detail.sessionCount}</div>
+            <div className="k">Created</div><div>{fmt(detail.createdAt)}</div>
+            <div className="k">Updated</div><div>{fmt(detail.updatedAt)}</div>
+          </div>
+        )}
+      </div>
+
+      {/* Organizations + sites + subscriptions */}
+      <div className="row-between" style={{ alignItems: "flex-end" }}>
+        <div className="section-title" style={{ marginBottom: 0 }}>Organizations & sites</div>
+        {selectedSites.size > 0 && (
+          <button className="btn danger" onClick={() => setShowDeleteSites(true)}>
+            Delete {selectedSites.size} selected site{selectedSites.size === 1 ? "" : "s"}
+          </button>
+        )}
+      </div>
+      <div style={{ height: 12 }} />
+      {detail.organizations.length === 0 ? (
+        <div className="card empty">No owned organizations.</div>
+      ) : (
+        detail.organizations.map((org) => (
+          <div className="card" key={org.id} style={{ marginBottom: 14 }}>
+            <div className="row-between">
+              <div>
+                <b>{org.name}</b>
+                <div className="mono muted">{org.id}</div>
+              </div>
+              <span className="muted">{fmt(org.createdAt)}</span>
+            </div>
+
+            {org.sites.length > 0 && (
+              <div className="table-wrap" style={{ marginTop: 12 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th style={{ width: 34 }}>
+                        <input
+                          type="checkbox"
+                          aria-label="Select all sites in this org"
+                          checked={org.sites.every((s) => selectedSites.has(s.id))}
+                          onChange={(e) => toggleAllSites(org.sites.map((s) => s.id), e.target.checked)}
+                        />
+                      </th>
+                      <th>Domain</th><th>Name</th><th>Platform</th><th>Verified</th><th>Legacy</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {org.sites.map((s) => (
+                      <tr
+                        key={s.id}
+                        style={{ cursor: "pointer" }}
+                        className={selectedSites.has(s.id) ? "row-selected" : ""}
+                        onClick={() => toggleSite(s.id)}
+                      >
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${s.domain}`}
+                            checked={selectedSites.has(s.id)}
+                            onChange={() => toggleSite(s.id)}
+                          />
+                        </td>
+                        <td>{s.domain}</td>
+                        <td>{s.name}</td>
+                        <td><span className={`badge ${s.platform}`}>{s.rawPlatform || s.platform}</span></td>
+                        <td>{s.verified ? <span className="badge ok">yes</span> : <span className="badge muted">no</span>}</td>
+                        <td>{s.isLegacy ? <span className="badge muted">{s.legacySource || "legacy"}</span> : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {org.subscriptions.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Subscriptions</div>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>Plan</th><th>Interval</th><th>Status</th><th>Amount</th><th>Renews</th><th>License</th></tr>
+                    </thead>
+                    <tbody>
+                      {org.subscriptions.map((s) => (
+                        <tr key={s.id} style={{ cursor: "default" }}>
+                          <td>{s.planType}</td>
+                          <td>{s.interval}</td>
+                          <td><span className={`badge ${s.status === "active" ? "ok" : "muted"}`}>{s.status}</span></td>
+                          <td>{s.amountCents != null ? `$${(s.amountCents / 100).toFixed(2)}` : "—"}</td>
+                          <td className="muted">{fmt(s.currentPeriodEnd)}</td>
+                          <td className="mono">{s.licenseKey || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        ))
+      )}
+
+      {detail.memberOf.length > 0 && (
+        <>
+          <div className="section-title">Member of (other orgs)</div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Organization ID</th><th>Role</th><th>Joined</th></tr></thead>
+              <tbody>
+                {detail.memberOf.map((m) => (
+                  <tr key={m.organizationId} style={{ cursor: "default" }}>
+                    <td className="mono">{m.organizationId}</td>
+                    <td>{m.role}</td>
+                    <td className="muted">{fmt(m.joinedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* Delete modal */}
+      {showDelete && (
+        <div className="overlay" onClick={() => !deleting && setShowDelete(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Delete this user everywhere</h3>
+            <p className="muted">
+              This permanently deletes the user and <b>all related rows</b> — organizations,
+              sites, consents, cookies, scripts, scans, subscriptions, sessions and more —
+              from every table in the consent-webapp database. This cannot be undone.
+            </p>
+            <div className="notice warn">
+              Type the user&apos;s email <b>{detail.email}</b> to confirm.
+            </div>
+            <input
+              className="input"
+              placeholder={detail.email}
+              value={confirmEmail}
+              onChange={(e) => setConfirmEmail(e.target.value)}
+              style={{ marginBottom: 16 }}
+            />
+            <div className="chip-row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn" onClick={() => setShowDelete(false)} disabled={deleting}>Cancel</button>
+              <button
+                className="btn danger"
+                onClick={doDelete}
+                disabled={deleting || confirmEmail !== detail.email}
+              >
+                {deleting ? <span className="spinner" /> : "Delete permanently"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete selected sites modal */}
+      {showDeleteSites && (
+        <div className="overlay" onClick={() => !deletingSites && setShowDeleteSites(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Delete {selectedSites.size} site{selectedSites.size === 1 ? "" : "s"}</h3>
+            <p className="muted">
+              This permanently deletes the selected site{selectedSites.size === 1 ? "" : "s"} and all
+              their data — consents, cookies, scripts, scans, banner config and custom rules.
+              The user, organization and any subscriptions are kept. This cannot be undone.
+            </p>
+            <div className="notice warn" style={{ maxHeight: 160, overflowY: "auto" }}>
+              {detail.organizations
+                .flatMap((o) => o.sites)
+                .filter((s) => selectedSites.has(s.id))
+                .map((s) => (
+                  <div key={s.id}>{s.domain}</div>
+                ))}
+            </div>
+            <div className="chip-row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn" onClick={() => setShowDeleteSites(false)} disabled={deletingSites}>Cancel</button>
+              <button className="btn danger" onClick={doDeleteSites} disabled={deletingSites}>
+                {deletingSites ? <span className="spinner" /> : `Delete ${selectedSites.size} site${selectedSites.size === 1 ? "" : "s"}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Shell>
+  );
+}

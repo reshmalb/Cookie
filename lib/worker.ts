@@ -1,0 +1,97 @@
+/**
+ * Server-side client for the consent-manager Worker admin-dashboard API.
+ *
+ * All DB operations go through the Worker (which owns the CONSENT_WEBAPP D1 binding).
+ * The admin key is sent as the X-Admin-Key header and lives ONLY in server env —
+ * it is never exposed to the browser. These helpers run exclusively in Next.js
+ * route handlers (server-to-server), so there is no CORS involved.
+ *
+ * Env:
+ *   WORKER_BASE_URL   e.g. https://manager.consentbit.com  (no trailing slash)
+ *   WORKER_ADMIN_KEY  the Worker's ADMIN_SECRET (matched by checkAdminAuth)
+ */
+
+function baseUrl(): string {
+  const raw = process.env.WORKER_BASE_URL || "https://manager.consentbit.com";
+  return raw.replace(/\/+$/, "");
+}
+
+/**
+ * Decode the Worker's transport envelope { d: "<base64 UTF-8 JSON>" } if present,
+ * else return the parsed body unchanged. Admin-dashboard routes are registered as
+ * "public transport" on the Worker (plain JSON), but this stays tolerant in case
+ * that ever changes.
+ */
+function decodeEnvelope(parsed: any): any {
+  if (parsed && typeof parsed.d === "string") {
+    try {
+      const binary = atob(parsed.d);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      /* fall through */
+    }
+  }
+  return parsed;
+}
+
+export interface WorkerResult {
+  ok: boolean;
+  status: number;
+  data: any;
+}
+
+export async function workerFetch(
+  endpoint: string,
+  options: { method?: string; body?: unknown; query?: Record<string, string | undefined> } = {}
+): Promise<WorkerResult> {
+  const adminKey = process.env.WORKER_ADMIN_KEY;
+  if (!adminKey) {
+    return {
+      ok: false,
+      status: 500,
+      data: { error: "WORKER_ADMIN_KEY is not configured on the server." },
+    };
+  }
+
+  const url = new URL(baseUrl() + endpoint);
+  if (options.query) {
+    for (const [k, v] of Object.entries(options.query)) {
+      if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, v);
+    }
+  }
+
+  const headers: Record<string, string> = {
+    "X-Admin-Key": adminKey,
+    // Satisfies the Worker CSRF guard for mutating methods (defense in depth;
+    // these routes are also CSRF-exempt as PUBLIC transport).
+    "X-Requested-With": "XMLHttpRequest",
+  };
+
+  const init: RequestInit = {
+    method: options.method || "GET",
+    headers,
+    signal: AbortSignal.timeout(20000),
+  };
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(options.body);
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(url.toString(), init);
+  } catch (e: any) {
+    return { ok: false, status: 502, data: { error: e?.message || "Worker unreachable" } };
+  }
+
+  const text = await res.text().catch(() => "");
+  let parsed: any;
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {
+    parsed = { error: text?.trim().startsWith("<") ? `Worker error (${res.status})` : text };
+  }
+  return { ok: res.ok, status: res.status, data: decodeEnvelope(parsed) };
+}

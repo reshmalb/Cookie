@@ -1,0 +1,15 @@
+   ▲ Next.js 15.5.2
+   - Local:        http://localhost:4000
+   - Network:      http://192.168.0.103:4000
+   - Environments: .env.local
+
+ ✓ Starting...
+ ✓ Ready in 1444ms
+ ✓ Compiled /middleware in 335ms (114 modules)
+ ○ Compiling /api/login ...
+ ✓ Compiled /api/login in 3.2s (520 modules)
+ POST /api/login 200 in 3539ms
+ ○ Compiling /api/users ...
+ ✓ Compiled /api/users in 2s (524 modules)
+ GET /api/users?platform=webflow 200 in 2572ms
+[?25h
