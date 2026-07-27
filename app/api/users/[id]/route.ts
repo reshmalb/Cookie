@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthed } from "@/lib/auth";
+import { isAuthed, isAdmin } from "@/lib/auth";
 import { workerFetch } from "@/lib/worker";
 
 export const runtime = "edge";
@@ -16,8 +16,8 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
 }
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
-  if (!(await isAuthed())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await isAdmin())) {
+    return NextResponse.json({ error: "Forbidden — admin role required" }, { status: 403 });
   }
   const { id } = await ctx.params;
   let body: any;
@@ -35,8 +35,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
 }
 
 export async function DELETE(req: NextRequest, ctx: Ctx) {
-  if (!(await isAuthed())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await isAdmin())) {
+    return NextResponse.json({ error: "Forbidden — admin role required" }, { status: 403 });
   }
   const { id } = await ctx.params;
   const confirm = req.nextUrl.searchParams.get("confirm") || undefined;

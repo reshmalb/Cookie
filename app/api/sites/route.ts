@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthed } from "@/lib/auth";
+import { isAdmin } from "@/lib/auth";
 import { workerFetch } from "@/lib/worker";
 
 export const runtime = "edge";
 
 // DELETE /api/sites?ids=id1,id2  → deletes the named sites + their child rows.
 export async function DELETE(req: NextRequest) {
-  if (!(await isAuthed())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await isAdmin())) {
+    return NextResponse.json({ error: "Forbidden — admin role required" }, { status: 403 });
   }
   const ids = req.nextUrl.searchParams.get("ids") || undefined;
   if (!ids) {

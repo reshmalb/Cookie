@@ -57,7 +57,7 @@ function LoginInner() {
               autoFocus
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
-              placeholder="Enter ADMIN_SECRET"
+              placeholder="Enter your access key"
             />
           </label>
           <button className="btn primary" type="submit" disabled={loading || !secret} style={{ width: "100%" }}>

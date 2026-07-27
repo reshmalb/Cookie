@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { verifySessionToken } from "./lib/session";
 
 const SESSION_COOKIE = "cb_admin_session";
 
 /**
- * Gate every page and API route behind the admin session cookie, except the
- * login page and the login API. We only check for the cookie's PRESENCE here
- * (Edge middleware has no env access to compare the secret); routes/pages
- * re-validate the value against ADMIN_SECRET server-side.
+ * Gate every page and API route behind a valid signed session, except the login
+ * page and login API. The token is HMAC-verified here so tampered/expired cookies
+ * are rejected before any page renders; individual routes still re-check role.
  */
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   const isPublic =
@@ -19,8 +19,8 @@ export function middleware(req: NextRequest) {
 
   if (isPublic) return NextResponse.next();
 
-  const hasSession = Boolean(req.cookies.get(SESSION_COOKIE)?.value);
-  if (hasSession) return NextResponse.next();
+  const role = await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  if (role) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

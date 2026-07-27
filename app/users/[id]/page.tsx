@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import Shell from "@/components/Shell";
+import { useRole } from "@/components/useRole";
 
 interface SiteRow {
   id: string; name: string; domain: string; platform: string; rawPlatform: string | null;
@@ -32,6 +33,8 @@ export default function UserDetailPage() {
   const params = useParams<{ id: string }>();
   const id = String(params?.id || "");
   const router = useRouter();
+  const { role } = useRole();
+  const canManage = role === "admin";
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -175,10 +178,12 @@ export default function UserDetailPage() {
           <h1>{detail.name || detail.email}</h1>
           <p className="mono">{detail.id}</p>
         </div>
-        <div className="chip-row">
-          {!editing && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
-          <button className="btn danger" onClick={() => setShowDelete(true)}>Delete everywhere</button>
-        </div>
+        {canManage && (
+          <div className="chip-row">
+            {!editing && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
+            <button className="btn danger" onClick={() => setShowDelete(true)}>Delete everywhere</button>
+          </div>
+        )}
       </div>
 
       {notice && <div className="notice ok">{notice}</div>}
@@ -225,7 +230,7 @@ export default function UserDetailPage() {
       {/* Organizations + sites + subscriptions */}
       <div className="row-between" style={{ alignItems: "flex-end" }}>
         <div className="section-title" style={{ marginBottom: 0 }}>Organizations & sites</div>
-        {selectedSites.size > 0 && (
+        {canManage && selectedSites.size > 0 && (
           <button className="btn danger" onClick={() => setShowDeleteSites(true)}>
             Delete {selectedSites.size} selected site{selectedSites.size === 1 ? "" : "s"}
           </button>
@@ -250,14 +255,16 @@ export default function UserDetailPage() {
                 <table>
                   <thead>
                     <tr>
-                      <th style={{ width: 34 }}>
-                        <input
-                          type="checkbox"
-                          aria-label="Select all sites in this org"
-                          checked={org.sites.every((s) => selectedSites.has(s.id))}
-                          onChange={(e) => toggleAllSites(org.sites.map((s) => s.id), e.target.checked)}
-                        />
-                      </th>
+                      {canManage && (
+                        <th style={{ width: 34 }}>
+                          <input
+                            type="checkbox"
+                            aria-label="Select all sites in this org"
+                            checked={org.sites.every((s) => selectedSites.has(s.id))}
+                            onChange={(e) => toggleAllSites(org.sites.map((s) => s.id), e.target.checked)}
+                          />
+                        </th>
+                      )}
                       <th>Domain</th><th>Name</th><th>Platform</th><th>Verified</th><th>Legacy</th>
                     </tr>
                   </thead>
@@ -265,18 +272,20 @@ export default function UserDetailPage() {
                     {org.sites.map((s) => (
                       <tr
                         key={s.id}
-                        style={{ cursor: "pointer" }}
+                        style={{ cursor: canManage ? "pointer" : "default" }}
                         className={selectedSites.has(s.id) ? "row-selected" : ""}
-                        onClick={() => toggleSite(s.id)}
+                        onClick={canManage ? () => toggleSite(s.id) : undefined}
                       >
-                        <td onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${s.domain}`}
-                            checked={selectedSites.has(s.id)}
-                            onChange={() => toggleSite(s.id)}
-                          />
-                        </td>
+                        {canManage && (
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${s.domain}`}
+                              checked={selectedSites.has(s.id)}
+                              onChange={() => toggleSite(s.id)}
+                            />
+                          </td>
+                        )}
                         <td>{s.domain}</td>
                         <td>{s.name}</td>
                         <td><span className={`badge ${s.platform}`}>{s.rawPlatform || s.platform}</span></td>

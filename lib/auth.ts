@@ -1,33 +1,27 @@
 /**
- * Simple shared-secret gate for the admin dashboard.
- * The secret is compared against ADMIN_SECRET; on success a signed-ish session
- * cookie (the secret itself, httpOnly) is set. This is an internal tool behind
- * a secret — keep the deployment private (Cloudflare Access recommended on top).
+ * Session/role helpers for the admin dashboard.
+ *
+ * Login secrets are NOT stored here — they live in the backend (the worker's
+ * AdminDashboardCredential D1 table) and are validated by the worker. This module
+ * only reads the signed session cookie (set after a successful backend login) to
+ * determine the current role.
  */
 import { cookies } from "next/headers";
+import { verifySessionToken, type Role } from "./session";
 
 export const SESSION_COOKIE = "cb_admin_session";
+export type { Role } from "./session";
 
-export function getAdminSecret(): string | undefined {
-  return process.env.ADMIN_SECRET;
-}
-
-/** True when the incoming request carries a valid admin session cookie. */
-export async function isAuthed(): Promise<boolean> {
-  const secret = getAdminSecret();
-  if (!secret) return false;
+/** Role of the current session, or null if not signed in / expired / tampered. */
+export async function getRole(): Promise<Role | null> {
   const jar = await cookies();
-  return jar.get(SESSION_COOKIE)?.value === secret;
+  return verifySessionToken(jar.get(SESSION_COOKIE)?.value);
 }
 
-/** Constant-time-ish comparison to avoid trivial timing leaks. */
-export function secretMatches(provided: string): boolean {
-  const secret = getAdminSecret();
-  if (!secret) return false;
-  if (provided.length !== secret.length) return false;
-  let diff = 0;
-  for (let i = 0; i < secret.length; i++) {
-    diff |= provided.charCodeAt(i) ^ secret.charCodeAt(i);
-  }
-  return diff === 0;
+export async function isAuthed(): Promise<boolean> {
+  return (await getRole()) !== null;
+}
+
+export async function isAdmin(): Promise<boolean> {
+  return (await getRole()) === "admin";
 }

@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useRole } from "./useRole";
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { role } = useRole();
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -32,9 +34,25 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/users") ? "active" : ""}`} href="/users">
           ◉ Users
         </Link>
+        {role === "admin" && (
+          <Link className={`nav-link ${isActive("/access") ? "active" : ""}`} href="/access">
+            ⚿ Access & secrets
+          </Link>
+        )}
 
         <div className="sidebar-foot">
-          <button className="nav-link" onClick={logout} style={{ width: "100%", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}>
+          {role && (
+            <div style={{ padding: "8px 12px" }}>
+              <span className={`badge ${role === "admin" ? "ok" : "muted"}`}>
+                {role === "admin" ? "admin" : "viewer (read-only)"}
+              </span>
+            </div>
+          )}
+          <button
+            className="nav-link"
+            onClick={logout}
+            style={{ width: "100%", background: "none", border: "none", cursor: "pointer", textAlign: "left" }}
+          >
             ⏻ Log out
           </button>
         </div>

@@ -38,17 +38,43 @@ Handlers live in `consent-manager/src/handlers/adminDashboard/` and are register
 The cascade-delete order and table list mirror
 `consent-manager/src/handlers/adminClearWebappData.js` and `src/services/db.js`.
 
+## Roles & secrets (backend-stored, rotatable)
+
+Two login secrets, two permission levels:
+
+| Role | Can do | Cannot do |
+| ---- | ------ | --------- |
+| **Viewer** | browse, search, filter, view details | edit, delete |
+| **Admin** | everything, incl. edit + delete users/sites, rotate secrets | — |
+
+**Login is validated entirely on the backend.** The secrets live in the
+`AdminDashboardCredential` table in the consent-webapp D1 database (managed by the
+consent-manager worker) — never in a config file or the frontend. The worker seeds
+the table once on first use (initial `admin` = a strong key, `viewer` = `snm-123`),
+after which the table is authoritative.
+
+Flow: browser → Next.js `/api/login` → worker `/api/admin/dashboard/auth` (checks the
+table) → returns a role → Next.js sets a **signed HMAC session cookie** carrying the
+role. The role gates edit/delete in the Next.js API layer; the worker admin key never
+reaches the browser.
+
+**Rotation:** an admin opens **Access & secrets** in the dashboard, views the current
+secrets, and sets a new one for either role. It writes to the DB and takes effect
+immediately for new logins (existing sessions last until they expire — 12h — or log out).
+
 ## Setup (local dev)
 
 1. `npm install --legacy-peer-deps`
 2. `cp .env.local.example .env.local` and fill in:
-   - `ADMIN_SECRET` — the password to log into this dashboard.
-   - `WORKER_BASE_URL` — usually `https://manager.consentbit.com`.
-   - `WORKER_ADMIN_KEY` — the **consent-manager Worker's** `ADMIN_SECRET`
-     (`cd ../consent-manager && wrangler secret list` to confirm it's set).
-3. `npm run dev` → open http://localhost:4000 and sign in with `ADMIN_SECRET`.
+   - `WORKER_BASE_URL` — the worker URL (test or `https://manager.consentbit.com`).
+   - `WORKER_ADMIN_KEY` — the **consent-manager Worker's** `ADMIN_SECRET`.
+   - `SESSION_SIGNING_KEY` — any long random string (signs session cookies).
+3. Deploy the worker so the new `/api/admin/dashboard/auth` + `/credentials` routes exist
+   (`cd ../consent-manager && npx wrangler deploy`).
+4. `npm run dev` → http://localhost:4000. Sign in with the seeded `snm-123` (viewer) or
+   the seeded admin key, then rotate them on the Access page.
 
-> Restart the dev server after editing `.env.local` — Next.js reads env vars at startup.
+> No login secrets go in `.env.local` — they are in the backend DB.
 
 ## Deploy (Cloudflare Pages — Git integration, recommended)
 
@@ -72,10 +98,12 @@ Pages "root directory" is `/`.
 5. Settings → **Environment variables** (Production and Preview):
    | Name | Value |
    | ---- | ----- |
-   | `ADMIN_SECRET` | login password for this dashboard (mark as secret) |
    | `WORKER_BASE_URL` | `https://manager.consentbit.com` (prod) or the test worker URL |
    | `WORKER_ADMIN_KEY` | the consent-manager Worker's `ADMIN_SECRET` (mark as secret) |
+   | `SESSION_SIGNING_KEY` | any long random string, signs session cookies (mark as secret) |
    | `NODE_VERSION` | `20` |
+
+   Login secrets are **not** env vars — they're in the backend DB (rotate on the Access page).
 6. Deploy. Re-deploys happen automatically on every push to the connected branch.
 
 ### Alternative: direct upload (needs a Linux/WSL/macOS machine)

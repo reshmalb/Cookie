@@ -1,16 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE, getAdminSecret, secretMatches } from "@/lib/auth";
+import { SESSION_COOKIE } from "@/lib/auth";
+import { createSessionToken } from "@/lib/session";
+import { workerFetch } from "@/lib/worker";
 
 export const runtime = "edge";
 
 export async function POST(req: NextRequest) {
-  if (!getAdminSecret()) {
-    return NextResponse.json(
-      { error: "ADMIN_SECRET is not configured on the server." },
-      { status: 500 }
-    );
-  }
-
   let secret = "";
   try {
     const body = (await req.json()) as { secret?: unknown };
@@ -18,13 +13,28 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Bad request" }, { status: 400 });
   }
-
-  if (!secretMatches(secret)) {
-    return NextResponse.json({ error: "Incorrect admin key" }, { status: 401 });
+  if (!secret) {
+    return NextResponse.json({ error: "Enter a key" }, { status: 400 });
   }
 
-  const res = NextResponse.json({ ok: true });
-  res.cookies.set(SESSION_COOKIE, secret, {
+  // Login is validated by the BACKEND (worker → AdminDashboardCredential table).
+  const r = await workerFetch("/api/admin/dashboard/auth", {
+    method: "POST",
+    body: { secret },
+  });
+
+  const role = r.data?.role as "admin" | "viewer" | undefined;
+  if (!r.ok || !role) {
+    const status = r.status === 500 || r.status === 502 || r.status === 503 ? r.status : 401;
+    return NextResponse.json(
+      { error: status === 401 ? "Incorrect key" : r.data?.error || "Login unavailable" },
+      { status }
+    );
+  }
+
+  const token = await createSessionToken(role);
+  const res = NextResponse.json({ ok: true, role });
+  res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: req.nextUrl.protocol === "https:",
@@ -34,7 +44,7 @@ export async function POST(req: NextRequest) {
   return res;
 }
 
-export async function DELETE(req: NextRequest) {
+export async function DELETE() {
   const res = NextResponse.json({ ok: true });
   res.cookies.set(SESSION_COOKIE, "", { path: "/", maxAge: 0 });
   return res;
