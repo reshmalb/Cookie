@@ -9,7 +9,12 @@ admin-dashboard API.
 Browser ──(session cookie)──▶ Next.js admin API routes ──(X-Admin-Key)──▶ consent-manager Worker ──▶ D1
 ```
 
-The Worker admin key lives only in this app's **server** env — it never reaches the browser.
+**There is no deployment-level admin key.** The secret you type at login lives in the
+`AdminDashboardCredential` table in D1 (seeded once, rotatable from the Access page) and
+*is* the credential this app sends to the Worker as `X-Admin-Key` — read server-side out of
+the httpOnly, signed session cookie, so it never reaches browser JavaScript. The Worker
+re-validates it, and the role it grants, against the table on every request. Consequence:
+**this app needs no environment variables at all** to run.
 
 ## What it does
 
@@ -24,16 +29,21 @@ The Worker admin key lives only in this app's **server** env — it never reache
 ## Worker API (in consent-manager)
 
 Handlers live in `consent-manager/src/handlers/adminDashboard/` and are registered in
-`consent-manager/src/index.js`. All are authorized by the `X-Admin-Key` header
-(`=== env.ADMIN_SECRET`):
+`consent-manager/src/index.js`. Authorization is in `adminDashboard/auth.js`: the
+`X-Admin-Key` header must carry **either** a live secret from the
+`AdminDashboardCredential` table (granting that row's role) **or** `env.ADMIN_SECRET`
+(granting admin, kept for server-to-server tooling). Writes require the admin role.
 
-| Method | Path | Purpose |
-| ------ | ---- | ------- |
-| GET | `/api/admin/dashboard/stats` | overview counts |
-| GET | `/api/admin/dashboard/users?platform=&search=` | list users |
-| GET | `/api/admin/dashboard/user?id=` | user detail |
-| PATCH | `/api/admin/dashboard/user?id=` | edit `{ name?, email? }` |
-| DELETE | `/api/admin/dashboard/user?id=&confirm=<email>` | cascade delete |
+| Method | Path | Purpose | Role |
+| ------ | ---- | ------- | ---- |
+| POST | `/api/admin/dashboard/auth` | login — `{ secret }` → role | *(none — this is the login check)* |
+| GET | `/api/admin/dashboard/stats` | overview counts | viewer |
+| GET | `/api/admin/dashboard/users?platform=&search=` | list users | viewer |
+| GET | `/api/admin/dashboard/user?id=` | user detail | viewer |
+| PATCH | `/api/admin/dashboard/user?id=` | edit `{ name?, email? }` | admin |
+| DELETE | `/api/admin/dashboard/user?id=&confirm=<email>` | cascade delete | admin |
+| DELETE | `/api/admin/dashboard/site?ids=` | delete sites + children | admin |
+| GET/POST | `/api/admin/dashboard/credentials` | view / rotate login secrets | admin |
 
 The cascade-delete order and table list mirror
 `consent-manager/src/handlers/adminClearWebappData.js` and `src/services/db.js`.
@@ -65,16 +75,15 @@ immediately for new logins (existing sessions last until they expire — 12h —
 ## Setup (local dev)
 
 1. `npm install --legacy-peer-deps`
-2. `cp .env.local.example .env.local` and fill in:
-   - `WORKER_BASE_URL` — the worker URL (test or `https://manager.consentbit.com`).
-   - `WORKER_ADMIN_KEY` — the **consent-manager Worker's** `ADMIN_SECRET`.
-   - `SESSION_SIGNING_KEY` — any long random string (signs session cookies).
-3. Deploy the worker so the new `/api/admin/dashboard/auth` + `/credentials` routes exist
+2. *(optional)* `cp .env.local.example .env.local` — only if you want to point at the
+   test worker instead of the `https://manager.consentbit.com` default.
+3. Deploy the worker so the `/api/admin/dashboard/*` routes exist
    (`cd ../consent-manager && npx wrangler deploy`).
 4. `npm run dev` → http://localhost:4000. Sign in with the seeded `snm-123` (viewer) or
    the seeded admin key, then rotate them on the Access page.
 
-> No login secrets go in `.env.local` — they are in the backend DB.
+> No secrets go in `.env.local` — the login secrets are in the backend DB, and the app
+> has no key of its own.
 
 ## Deploy (Cloudflare Pages — Git integration, recommended)
 
@@ -95,15 +104,14 @@ Pages "root directory" is `/`.
    - **Root directory:** `/`
 4. Settings → **Functions → Compatibility flags:** add `nodejs_compat_v2`
    (Compatibility date `2026-03-23` or later). These also live in `wrangler.toml`.
-5. Settings → **Environment variables** (Production and Preview):
-   | Name | Value |
-   | ---- | ----- |
-   | `WORKER_BASE_URL` | `https://manager.consentbit.com` (prod) or the test worker URL |
-   | `WORKER_ADMIN_KEY` | the consent-manager Worker's `ADMIN_SECRET` (mark as secret) |
-   | `SESSION_SIGNING_KEY` | any long random string, signs session cookies (mark as secret) |
-   | `NODE_VERSION` | `20` |
+5. Settings → **Environment variables** (Production and Preview): only `NODE_VERSION` = `20`
+   is needed. No admin key, no login secret — those live in the D1 credential table.
 
-   Login secrets are **not** env vars — they're in the backend DB (rotate on the Access page).
+   Optional: `WORKER_BASE_URL` (defaults to `https://manager.consentbit.com`) and
+   `SESSION_SIGNING_KEY` (any long random string; hardens cookie signing, but the worker
+   re-validates the login secret on every request regardless).
+
+   Note the live Pages project is **`admin-consentbit`** → `admin.consentbit.com`.
 6. Deploy. Re-deploys happen automatically on every push to the connected branch.
 
 ### Alternative: direct upload (needs a Linux/WSL/macOS machine)

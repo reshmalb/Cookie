@@ -18,9 +18,11 @@ export async function POST(req: NextRequest) {
   }
 
   // Login is validated by the BACKEND (worker → AdminDashboardCredential table).
+  // The typed secret doubles as the credential for the call itself.
   const r = await workerFetch("/api/admin/dashboard/auth", {
     method: "POST",
     body: { secret },
+    adminKey: secret,
   });
 
   const role = r.data?.role as "admin" | "viewer" | undefined;
@@ -32,7 +34,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const token = await createSessionToken(role);
+  // The secret rides along in the (httpOnly, signed) session so every later call
+  // can authenticate to the worker as this operator.
+  const token = await createSessionToken(role, secret);
   const res = NextResponse.json({ ok: true, role });
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,

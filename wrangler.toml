@@ -1,14 +1,15 @@
 # Cloudflare Pages config for the Admin Dashboard.
 # This app does NOT bind D1 directly — all database operations are proxied to the
 # consent-manager Worker (which owns CONSENT_WEBAPP). So no bindings are needed here.
-name = "consentbit-admin"
+name = "admin-consentbit"
 pages_build_output_dir = ".vercel/output/static"
 compatibility_date = "2026-03-23"
 compatibility_flags = ["nodejs_compat_v2"]
 
-# Set these as Pages secrets (encrypted), not here:
-#   wrangler pages secret put ADMIN_SECRET      # login password for this dashboard
-#   wrangler pages secret put WORKER_ADMIN_KEY  # the consent-manager Worker's ADMIN_SECRET
+# No secrets are required. Login secrets live in the AdminDashboardCredential table
+# in the consent-webapp D1 database (rotated from the dashboard's Access page), and
+# the secret typed at login is what this app sends to the worker as X-Admin-Key.
 #
-# And WORKER_BASE_URL as a plain var (Pages dashboard → Settings → Environment variables),
-# e.g. https://manager.consentbit.com
+# Optional plain vars (Pages dashboard → Settings → Environment variables):
+#   WORKER_BASE_URL      defaults to https://manager.consentbit.com
+#   SESSION_SIGNING_KEY  any long random string; hardens session-cookie signing

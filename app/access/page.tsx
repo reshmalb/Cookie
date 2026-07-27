@@ -170,8 +170,9 @@ export default function AccessPage() {
       <div className="card">
         <ul className="muted" style={{ lineHeight: 1.9, paddingLeft: 20, margin: 0 }}>
           <li><b>Viewer</b> can browse, search and view details. <b>Admin</b> can also edit and delete.</li>
-          <li>Secrets live in the <span className="mono">AdminDashboardCredential</span> table in the consent-webapp database — not in any config file.</li>
-          <li>Rotating a secret takes effect immediately for new logins. Existing sessions stay valid until they expire (12h) or the user logs out.</li>
+          <li>Secrets live in the <span className="mono">AdminDashboardCredential</span> table in the consent-webapp database — not in any config file, and not as a Cloudflare environment variable.</li>
+          <li>The secret you sign in with is also what the dashboard uses to authenticate to the backend, so the backend enforces your role on every request — a viewer key cannot edit or delete even if the browser is tampered with.</li>
+          <li>Rotating a secret takes effect immediately for new logins. Existing sessions stay valid until they expire (12h) or the user logs out — and rotating your own role&apos;s secret refreshes your current session automatically.</li>
           <li>Login is validated entirely on the backend; the browser never receives a secret except the current values shown here (admin only).</li>
         </ul>
       </div>

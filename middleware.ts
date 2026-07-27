@@ -19,8 +19,8 @@ export async function middleware(req: NextRequest) {
 
   if (isPublic) return NextResponse.next();
 
-  const role = await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
-  if (role) return NextResponse.next();
+  const session = await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  if (session) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

@@ -1,21 +1,35 @@
 /**
  * Stateless signed session tokens (HMAC-SHA256 over Web Crypto — works in the
- * Edge runtime and in middleware). The token carries the role + expiry so we
- * never re-hit the backend to know the role on each request, and it can't be
- * forged without the signing key.
+ * Edge runtime and in middleware).
  *
- * Signing key: SESSION_SIGNING_KEY, falling back to WORKER_ADMIN_KEY (a stable
- * server secret). Neither is a login secret — those live in the backend DB.
+ * The token carries the role, the expiry, and the login secret the operator
+ * typed. That secret is the credential this app presents to the worker on every
+ * subsequent call (X-Admin-Key), which is why the app needs no server-side key
+ * of its own: the key lives in the backend's AdminDashboardCredential table and
+ * is rotatable from the Access page.
+ *
+ * The cookie is httpOnly + HMAC-signed, and — crucially — the worker re-validates
+ * the embedded secret (and its role) against the DB on every request, so a forged
+ * token is worthless without a real secret.
+ *
+ * Signing key: SESSION_SIGNING_KEY if set; otherwise a constant. Not a login
+ * secret, and not what authorization ultimately rests on.
  *
  * This module must NOT import next/headers so middleware can use it too.
  */
 
 export type Role = "admin" | "viewer";
 
+/** What a valid session proves: the role, and the secret to call the worker with. */
+export interface Session {
+  role: Role;
+  key: string;
+}
+
 const enc = new TextEncoder();
 
 function signingSecret(): string {
-  return process.env.SESSION_SIGNING_KEY || process.env.WORKER_ADMIN_KEY || "insecure-dev-key";
+  return process.env.SESSION_SIGNING_KEY || "cb-admin-session-v1";
 }
 
 // Cast helper — Web Crypto wants BufferSource; TS's default lib narrows the
@@ -48,14 +62,16 @@ function fromB64url(str: string): Uint8Array {
 
 const TWELVE_HOURS = 12 * 60 * 60 * 1000;
 
-export async function createSessionToken(role: Role): Promise<string> {
-  const payload = toB64url(enc.encode(JSON.stringify({ role, exp: Date.now() + TWELVE_HOURS })));
+export async function createSessionToken(role: Role, loginKey: string): Promise<string> {
+  const payload = toB64url(
+    enc.encode(JSON.stringify({ role, k: loginKey, exp: Date.now() + TWELVE_HOURS }))
+  );
   const key = await getKey();
   const sig = await crypto.subtle.sign("HMAC", key, buf(enc.encode(payload)));
   return `${payload}.${toB64url(new Uint8Array(sig))}`;
 }
 
-export async function verifySessionToken(token: string | undefined | null): Promise<Role | null> {
+export async function verifySessionToken(token: string | undefined | null): Promise<Session | null> {
   if (!token || !token.includes(".")) return null;
   const [payload, sig] = token.split(".");
   try {
@@ -65,7 +81,10 @@ export async function verifySessionToken(token: string | undefined | null): Prom
     const obj = JSON.parse(new TextDecoder().decode(fromB64url(payload)));
     if (!obj || typeof obj.exp !== "number" || Date.now() > obj.exp) return null;
     if (obj.role !== "admin" && obj.role !== "viewer") return null;
-    return obj.role as Role;
+    // Sessions minted before the key moved into the token can't call the worker —
+    // treat them as expired so the operator simply signs in again.
+    if (typeof obj.k !== "string" || !obj.k) return null;
+    return { role: obj.role as Role, key: obj.k };
   } catch {
     return null;
   }

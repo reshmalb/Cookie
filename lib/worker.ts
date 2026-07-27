@@ -2,14 +2,21 @@
  * Server-side client for the consent-manager Worker admin-dashboard API.
  *
  * All DB operations go through the Worker (which owns the CONSENT_WEBAPP D1 binding).
- * The admin key is sent as the X-Admin-Key header and lives ONLY in server env —
- * it is never exposed to the browser. These helpers run exclusively in Next.js
- * route handlers (server-to-server), so there is no CORS involved.
+ * These helpers run exclusively in Next.js route handlers (server-to-server), so
+ * there is no CORS involved.
  *
- * Env:
- *   WORKER_BASE_URL   e.g. https://manager.consentbit.com  (no trailing slash)
- *   WORKER_ADMIN_KEY  the Worker's ADMIN_SECRET (matched by checkAdminAuth)
+ * Auth: there is NO deployment-level admin key. The X-Admin-Key header carries the
+ * secret the operator typed at login — stored in the backend's
+ * AdminDashboardCredential table and rotatable from the Access page — read here out
+ * of the httpOnly session cookie. The Worker re-checks it (and its role) against the
+ * table on every call.
+ *
+ * Env (both optional):
+ *   WORKER_BASE_URL   e.g. https://manager.consentbit.com  (default; no trailing slash)
+ *   WORKER_ADMIN_KEY  legacy fallback — the Worker's ADMIN_SECRET. Only used for
+ *                     calls made outside a session; unset in normal deployments.
  */
+import { getSessionKey } from "./auth";
 
 function baseUrl(): string {
   const raw = process.env.WORKER_BASE_URL || "https://manager.consentbit.com";
@@ -44,14 +51,21 @@ export interface WorkerResult {
 
 export async function workerFetch(
   endpoint: string,
-  options: { method?: string; body?: unknown; query?: Record<string, string | undefined> } = {}
+  options: {
+    method?: string;
+    body?: unknown;
+    query?: Record<string, string | undefined>;
+    /** Explicit credential — used by the login route, before a session exists. */
+    adminKey?: string;
+  } = {}
 ): Promise<WorkerResult> {
-  const adminKey = process.env.WORKER_ADMIN_KEY;
+  const adminKey =
+    options.adminKey || (await getSessionKey()) || process.env.WORKER_ADMIN_KEY || "";
   if (!adminKey) {
     return {
       ok: false,
-      status: 500,
-      data: { error: "WORKER_ADMIN_KEY is not configured on the server." },
+      status: 401,
+      data: { error: "Your session has expired. Please sign in again." },
     };
   }
 
