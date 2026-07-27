@@ -94,7 +94,14 @@ Vercel CLI), so deploy via Cloudflare's Git integration, which builds on Linux.
 The repo root **is** this app (git was initialised inside `Admin dashboard/`), so the
 Pages "root directory" is `/`.
 
-1. Push this branch (e.g. `admin` on `reshmalb/Cookie`).
+**Live setup:** the Pages project `admin-consentbit` (→ `admin.consentbit.com`) builds the
+`admin` branch of the **`production`** remote (`SeattleNewMedia/ConsentBit-Webapp-Frontend`).
+`git push production admin` is what triggers a redeploy — pushing to `origin`
+(`reshmalb/Cookie`) does nothing.
+
+To set up a project from scratch:
+
+1. Push this branch.
 2. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git** →
    pick the repo and the branch.
 3. Build settings:
