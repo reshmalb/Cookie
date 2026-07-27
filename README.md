@@ -88,8 +88,18 @@ signed in; other sessions holding the old key stop working at once.
 1. `npm install --legacy-peer-deps`
 2. *(optional)* `cp .env.local.example .env.local` — only if you want to point at the
    test worker instead of the `https://manager.consentbit.com` default.
-3. Deploy the worker so the `/api/admin/dashboard/*` routes exist
-   (`cd ../consent-manager && npx wrangler deploy`).
+3. Deploy the worker so the `/api/admin/dashboard/*` routes exist — **both scripts**:
+
+   ```bash
+   cd ../consent-manager
+   npx wrangler deploy                    # consent-webapp-manager  → *.workers.dev (test)
+   npx wrangler deploy --env production   # consent-webapp-manager-production → manager.consentbit.com
+   ```
+
+   `[env.production]` in `wrangler.toml` is a **separate Worker script**. A plain
+   `wrangler deploy` leaves `manager.consentbit.com` — which is what this dashboard
+   actually calls — on the previous code. Symptom: the workers.dev URL behaves as
+   expected while the dashboard 404s or authenticates with the old rules.
 4. `npm run dev` → http://localhost:4000. Sign in as the seeded `viewer` / `admin`
    account, then change the key on the Access page.
 
