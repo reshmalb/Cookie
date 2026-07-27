@@ -4,13 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import Shell from "@/components/Shell";
 import { useRole } from "@/components/useRole";
 
-interface Cred {
-  value: string | null;
+interface Account {
+  username: string;
+  role: "admin" | "viewer";
+  createdAt: string | null;
   updatedAt: string | null;
-}
-interface Creds {
-  admin: Cred;
-  viewer: Cred;
 }
 
 function fmt(s: string | null) {
@@ -19,40 +17,41 @@ function fmt(s: string | null) {
   return isNaN(d.getTime()) ? s : d.toLocaleString();
 }
 
-function RoleCard({
-  role,
-  cred,
-  onRotated,
-}: {
-  role: "admin" | "viewer";
-  cred: Cred;
-  onRotated: () => void;
-}) {
-  const [reveal, setReveal] = useState(false);
-  const [value, setValue] = useState("");
+/** Change your OWN key. Requires the current key — keys are never displayed. */
+function ChangeKeyCard() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
+  const ready = current.length > 0 && next.length >= 8 && confirm.length > 0;
+
   async function save() {
     setErr("");
     setMsg("");
-    if (value.trim().length < 4) {
-      setErr("Secret must be at least 4 characters.");
+    if (next !== confirm) {
+      setErr("The two new keys do not match.");
+      return;
+    }
+    if (next.length < 8) {
+      setErr("Key must be at least 8 characters.");
       return;
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/access/credentials", {
+      const res = await fetch("/api/access/accounts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role, secret: value.trim() }),
+        body: JSON.stringify({ action: "change-key", currentSecret: current, secret: next }),
       });
       const j = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(j.error || "Failed to save");
-      setValue("");
-      setMsg("Secret updated. New logins use it immediately.");
-      onRotated();
+      if (!res.ok) throw new Error(j.error || "Failed to change key");
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      setMsg("Key changed. Use the new one from now on — this session stays signed in.");
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -63,72 +62,169 @@ function RoleCard({
   return (
     <div className="card">
       <div className="row-between" style={{ marginBottom: 10 }}>
-        <b style={{ textTransform: "capitalize" }}>{role}</b>
-        <span className={`badge ${role === "admin" ? "ok" : "muted"}`}>
-          {role === "admin" ? "edit + delete" : "read-only"}
-        </span>
-      </div>
-
-      <div className="kv" style={{ marginBottom: 14 }}>
-        <div className="k">Current secret</div>
-        <div>
-          <span className="mono">{reveal ? cred.value ?? "—" : "••••••••••••"}</span>
-          <button className="btn" style={{ padding: "2px 8px", marginLeft: 8 }} onClick={() => setReveal((r) => !r)}>
-            {reveal ? "Hide" : "Show"}
-          </button>
-          {cred.value && (
-            <button
-              className="btn"
-              style={{ padding: "2px 8px", marginLeft: 6 }}
-              onClick={() => navigator.clipboard?.writeText(cred.value || "")}
-            >
-              Copy
-            </button>
-          )}
-        </div>
-        <div className="k">Last changed</div>
-        <div className="muted">{fmt(cred.updatedAt)}</div>
+        <b>Change my access key</b>
       </div>
 
       {msg && <div className="notice ok">{msg}</div>}
       {err && <div className="notice err">{err}</div>}
 
       <label className="field" style={{ marginBottom: 10 }}>
-        <span className="lbl">New {role} secret</span>
+        <span className="lbl">Current key</span>
         <input
           className="input"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder={`Enter a new ${role} secret…`}
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+          placeholder="Enter your current key"
         />
       </label>
-      <button className="btn primary" onClick={save} disabled={saving || !value.trim()}>
-        {saving ? <span className="spinner" /> : "Rotate secret"}
+      <label className="field" style={{ marginBottom: 10 }}>
+        <span className="lbl">New key</span>
+        <input
+          className="input"
+          type="password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+          placeholder="At least 8 characters"
+        />
+      </label>
+      <label className="field" style={{ marginBottom: 10 }}>
+        <span className="lbl">Confirm new key</span>
+        <input
+          className="input"
+          type="password"
+          autoComplete="new-password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          placeholder="Repeat the new key"
+        />
+      </label>
+      <button className="btn primary" onClick={save} disabled={saving || !ready}>
+        {saving ? <span className="spinner" /> : "Change key"}
+      </button>
+    </div>
+  );
+}
+
+/** Admin-only: create a viewer login. */
+function AddViewerCard({ onAdded }: { onAdded: () => void }) {
+  const [username, setUsername] = useState("");
+  const [secret, setSecret] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  async function save() {
+    setErr("");
+    setMsg("");
+    setSaving(true);
+    try {
+      const res = await fetch("/api/access/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create", username: username.trim(), secret }),
+      });
+      const j = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(j.error || "Failed to add viewer");
+      setMsg(
+        `Viewer "${username.trim().toLowerCase()}" added. Share the key with them now — it is not stored anywhere you can read it back.`
+      );
+      setUsername("");
+      setSecret("");
+      onAdded();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="row-between" style={{ marginBottom: 10 }}>
+        <b>Add a viewer</b>
+        <span className="badge muted">read-only</span>
+      </div>
+
+      {msg && <div className="notice ok">{msg}</div>}
+      {err && <div className="notice err">{err}</div>}
+
+      <label className="field" style={{ marginBottom: 10 }}>
+        <span className="lbl">Username</span>
+        <input
+          className="input"
+          value={username}
+          autoCapitalize="none"
+          spellCheck={false}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder="lowercase letters, digits, . - _"
+        />
+      </label>
+      <label className="field" style={{ marginBottom: 10 }}>
+        <span className="lbl">Initial key</span>
+        <input
+          className="input"
+          type="password"
+          autoComplete="new-password"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+          placeholder="At least 8 characters"
+        />
+      </label>
+      <button
+        className="btn primary"
+        onClick={save}
+        disabled={saving || username.trim().length < 3 || secret.length < 8}
+      >
+        {saving ? <span className="spinner" /> : "Add viewer"}
       </button>
     </div>
   );
 }
 
 export default function AccessPage() {
-  const { role, loading } = useRole();
-  const [creds, setCreds] = useState<Creds | null>(null);
+  const { role, username: me, loading } = useRole();
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
     setError("");
     try {
-      const res = await fetch("/api/access/credentials");
-      const j = (await res.json()) as Creds & { error?: string };
+      const res = await fetch("/api/access/accounts");
+      const j = (await res.json()) as { accounts?: Account[]; error?: string };
       if (!res.ok) throw new Error(j.error || "Failed to load");
-      setCreds(j);
+      setAccounts(j.accounts || []);
     } catch (e: any) {
       setError(e.message);
     }
   }, []);
 
   useEffect(() => {
-    if (role === "admin") load();
+    if (role) load();
   }, [role, load]);
+
+  async function remove(name: string) {
+    if (!confirm(`Remove the viewer account "${name}"? They will no longer be able to sign in.`)) {
+      return;
+    }
+    setError("");
+    setBusy(name);
+    try {
+      const res = await fetch(`/api/access/accounts?username=${encodeURIComponent(name)}`, {
+        method: "DELETE",
+      });
+      const j = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(j.error || "Failed to remove");
+      load();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
+  }
 
   if (loading) {
     return (
@@ -138,42 +234,90 @@ export default function AccessPage() {
     );
   }
 
-  if (role !== "admin") {
-    return (
-      <Shell>
-        <div className="notice err">This page is only available to admin-role users.</div>
-      </Shell>
-    );
-  }
+  const isAdmin = role === "admin";
 
   return (
     <Shell>
       <div className="page-head">
         <div>
-          <h1>Access & secrets</h1>
-          <p>Login secrets are stored in the backend database and can be rotated here.</p>
+          <h1>{isAdmin ? "Access & accounts" : "My access key"}</h1>
+          <p>
+            {isAdmin
+              ? "Dashboard logins live in the backend database. Add viewers, remove them, and change your own key."
+              : "Change the key you use to sign in. Only you can change it."}
+          </p>
         </div>
       </div>
 
       {error && <div className="notice err">{error}</div>}
 
-      {!creds ? (
-        <div className="loading-block"><span className="spinner" /> Loading credentials…</div>
-      ) : (
-        <div className="grid cols-2">
-          <RoleCard role="admin" cred={creds.admin} onRotated={load} />
-          <RoleCard role="viewer" cred={creds.viewer} onRotated={load} />
-        </div>
+      <div className="grid cols-2">
+        <ChangeKeyCard />
+        {isAdmin && <AddViewerCard onAdded={load} />}
+      </div>
+
+      {isAdmin && (
+        <>
+          <div className="section-title">Accounts</div>
+          {!accounts ? (
+            <div className="loading-block"><span className="spinner" /> Loading accounts…</div>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Username</th>
+                    <th>Role</th>
+                    <th>Added</th>
+                    <th>Key last changed</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {accounts.map((a) => (
+                    <tr key={a.username}>
+                      <td className="mono">
+                        {a.username}
+                        {a.username === me && <span className="badge muted" style={{ marginLeft: 8 }}>you</span>}
+                      </td>
+                      <td>
+                        <span className={`badge ${a.role === "admin" ? "ok" : "muted"}`}>
+                          {a.role === "admin" ? "admin" : "viewer"}
+                        </span>
+                      </td>
+                      <td className="muted">{fmt(a.createdAt)}</td>
+                      <td className="muted">{fmt(a.updatedAt)}</td>
+                      <td style={{ textAlign: "right" }}>
+                        {a.role === "viewer" && a.username !== me && (
+                          <button
+                            className="btn danger"
+                            style={{ padding: "2px 10px" }}
+                            onClick={() => remove(a.username)}
+                            disabled={busy === a.username}
+                          >
+                            {busy === a.username ? <span className="spinner" /> : "Remove"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
 
       <div className="section-title">How it works</div>
       <div className="card">
         <ul className="muted" style={{ lineHeight: 1.9, paddingLeft: 20, margin: 0 }}>
           <li><b>Viewer</b> can browse, search and view details. <b>Admin</b> can also edit and delete.</li>
-          <li>Secrets live in the <span className="mono">AdminDashboardCredential</span> table in the consent-webapp database — not in any config file, and not as a Cloudflare environment variable.</li>
-          <li>The secret you sign in with is also what the dashboard uses to authenticate to the backend, so the backend enforces your role on every request — a viewer key cannot edit or delete even if the browser is tampered with.</li>
-          <li>Rotating a secret takes effect immediately for new logins. Existing sessions stay valid until they expire (12h) or the user logs out — and rotating your own role&apos;s secret refreshes your current session automatically.</li>
-          <li>Login is validated entirely on the backend; the browser never receives a secret except the current values shown here (admin only).</li>
+          <li>Only an admin can add or remove viewer accounts. Roles cannot be changed after creation.</li>
+          <li><b>Keys are never displayed</b> — not here, not anywhere. To change one you must enter the current key first, and only the account holder can change their own.</li>
+          <li>If someone forgets their key there is no recovery: an admin removes the account and adds it again with a new key.</li>
+          <li>Accounts live in the <span className="mono">AdminDashboardAccount</span> table in the consent-webapp database — not in any config file, and not as a Cloudflare environment variable.</li>
+          <li>The credentials you sign in with are also what the dashboard uses to authenticate to the backend, so the backend enforces your role on every request — a viewer key cannot edit or delete even if the browser is tampered with.</li>
+          <li>Changing your key keeps you signed in here; other sessions using the old key stop working immediately.</li>
         </ul>
       </div>
     </Shell>

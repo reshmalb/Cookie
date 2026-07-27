@@ -2,11 +2,11 @@
  * Stateless signed session tokens (HMAC-SHA256 over Web Crypto — works in the
  * Edge runtime and in middleware).
  *
- * The token carries the role, the expiry, and the login secret the operator
- * typed. That secret is the credential this app presents to the worker on every
- * subsequent call (X-Admin-Key), which is why the app needs no server-side key
- * of its own: the key lives in the backend's AdminDashboardCredential table and
- * is rotatable from the Access page.
+ * The token carries the role, the username, the expiry, and the login key the
+ * operator typed. Username + key are the credentials this app presents to the
+ * worker on every subsequent call (X-Admin-User / X-Admin-Key), which is why the
+ * app needs no server-side key of its own: accounts live in the backend's
+ * AdminDashboardAccount table.
  *
  * The cookie is httpOnly + HMAC-signed, and — crucially — the worker re-validates
  * the embedded secret (and its role) against the DB on every request, so a forged
@@ -20,9 +20,10 @@
 
 export type Role = "admin" | "viewer";
 
-/** What a valid session proves: the role, and the secret to call the worker with. */
+/** What a valid session proves: who you are, your role, and the key to call the worker with. */
 export interface Session {
   role: Role;
+  username: string;
   key: string;
 }
 
@@ -62,9 +63,13 @@ function fromB64url(str: string): Uint8Array {
 
 const TWELVE_HOURS = 12 * 60 * 60 * 1000;
 
-export async function createSessionToken(role: Role, loginKey: string): Promise<string> {
+export async function createSessionToken(
+  role: Role,
+  username: string,
+  loginKey: string
+): Promise<string> {
   const payload = toB64url(
-    enc.encode(JSON.stringify({ role, k: loginKey, exp: Date.now() + TWELVE_HOURS }))
+    enc.encode(JSON.stringify({ role, u: username, k: loginKey, exp: Date.now() + TWELVE_HOURS }))
   );
   const key = await getKey();
   const sig = await crypto.subtle.sign("HMAC", key, buf(enc.encode(payload)));
@@ -81,10 +86,11 @@ export async function verifySessionToken(token: string | undefined | null): Prom
     const obj = JSON.parse(new TextDecoder().decode(fromB64url(payload)));
     if (!obj || typeof obj.exp !== "number" || Date.now() > obj.exp) return null;
     if (obj.role !== "admin" && obj.role !== "viewer") return null;
-    // Sessions minted before the key moved into the token can't call the worker —
-    // treat them as expired so the operator simply signs in again.
+    // Sessions minted before the username/key moved into the token can't call the
+    // worker — treat them as expired so the operator simply signs in again.
     if (typeof obj.k !== "string" || !obj.k) return null;
-    return { role: obj.role as Role, key: obj.k };
+    if (typeof obj.u !== "string" || !obj.u) return null;
+    return { role: obj.role as Role, username: obj.u, key: obj.k };
   } catch {
     return null;
   }

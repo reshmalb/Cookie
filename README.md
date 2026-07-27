@@ -6,15 +6,14 @@ Worker**, which owns the `CONSENT_WEBAPP` D1 database and now exposes a dedicate
 admin-dashboard API.
 
 ```
-Browser ──(session cookie)──▶ Next.js admin API routes ──(X-Admin-Key)──▶ consent-manager Worker ──▶ D1
+Browser ──(session cookie)──▶ Next.js admin API routes ──(X-Admin-User + X-Admin-Key)──▶ consent-manager Worker ──▶ D1
 ```
 
-**There is no deployment-level admin key.** The secret you type at login lives in the
-`AdminDashboardCredential` table in D1 (seeded once, rotatable from the Access page) and
-*is* the credential this app sends to the Worker as `X-Admin-Key` — read server-side out of
-the httpOnly, signed session cookie, so it never reaches browser JavaScript. The Worker
-re-validates it, and the role it grants, against the table on every request. Consequence:
-**this app needs no environment variables at all** to run.
+**There is no deployment-level admin key.** The username and key you type at login are an
+account row in the `AdminDashboardAccount` table in D1, and *are* the credentials this app
+sends to the Worker — read server-side out of the httpOnly, signed session cookie, so they
+never reach browser JavaScript. The Worker re-validates them, and the role they grant, on
+every request. Consequence: **this app needs no environment variables at all** to run.
 
 ## What it does
 
@@ -29,48 +28,60 @@ re-validates it, and the role it grants, against the table on every request. Con
 ## Worker API (in consent-manager)
 
 Handlers live in `consent-manager/src/handlers/adminDashboard/` and are registered in
-`consent-manager/src/index.js`. Authorization is in `adminDashboard/auth.js`: the
-`X-Admin-Key` header must carry **either** a live secret from the
-`AdminDashboardCredential` table (granting that row's role) **or** `env.ADMIN_SECRET`
-(granting admin, kept for server-to-server tooling). Writes require the admin role.
+`consent-manager/src/index.js`. Authorization is in `adminDashboard/auth.js`:
+`X-Admin-User` + `X-Admin-Key` must match an `AdminDashboardAccount` row (granting that
+account's role), **or** `X-Admin-Key` alone may be `env.ADMIN_SECRET` (granting admin, kept
+for server-to-server tooling). Writes require the admin role.
 
 | Method | Path | Purpose | Role |
 | ------ | ---- | ------- | ---- |
-| POST | `/api/admin/dashboard/auth` | login — `{ secret }` → role | *(none — this is the login check)* |
+| POST | `/api/admin/dashboard/auth` | login — `{ username, secret }` → role | *(none — this is the login check)* |
 | GET | `/api/admin/dashboard/stats` | overview counts | viewer |
 | GET | `/api/admin/dashboard/users?platform=&search=` | list users | viewer |
 | GET | `/api/admin/dashboard/user?id=` | user detail | viewer |
 | PATCH | `/api/admin/dashboard/user?id=` | edit `{ name?, email? }` | admin |
 | DELETE | `/api/admin/dashboard/user?id=&confirm=<email>` | cascade delete | admin |
 | DELETE | `/api/admin/dashboard/site?ids=` | delete sites + children | admin |
-| GET/POST | `/api/admin/dashboard/credentials` | view / rotate login secrets | admin |
+| GET | `/api/admin/dashboard/accounts` | list logins (never keys) | viewer (own row only) |
+| POST | `/api/admin/dashboard/accounts` | `{action:'create'}` / `{action:'change-key'}` | admin / self |
+| DELETE | `/api/admin/dashboard/accounts?username=` | remove a viewer | admin |
 
-The cascade-delete order and table list mirror
-`consent-manager/src/handlers/adminClearWebappData.js` and `src/services/db.js`.
+### Cascade delete
 
-## Roles & secrets (backend-stored, rotatable)
+`deleteUserEverywhere` walks User → Organizations → Sites → child rows, then the
+user's own rows, then the `User` record. Beyond the obvious tables it also clears
+`OwnershipTransfer` (by `userId` **and** by `currentEmail`/`newEmail`),
+`ScanTopupRequest`, `WebflowOAuthSite`, and any `WebflowOAuthToken` left orphaned once
+those site rows are gone — a token is kept if another site still points at its `userKey`.
+Row counts come from D1's `meta.changes` (rows actually deleted), and the handler
+re-reads the `User` row afterwards: if a foreign key kept it alive, the response is an
+error, never a silent success. Tables with no user link — `Plan`, `PromoCode`,
+`ProcessedPaymentIntent`, `WebflowOAuthState` — are deliberately untouched.
 
-Two login secrets, two permission levels:
+## Accounts & roles (backend-stored)
 
 | Role | Can do | Cannot do |
 | ---- | ------ | --------- |
-| **Viewer** | browse, search, filter, view details | edit, delete |
-| **Admin** | everything, incl. edit + delete users/sites, rotate secrets | — |
+| **Viewer** | browse, search, filter, view details; change **their own** key | edit, delete, manage accounts |
+| **Admin** | everything, incl. edit + delete users/sites, add and remove viewer accounts | change someone else's key |
 
-**Login is validated entirely on the backend.** The secrets live in the
-`AdminDashboardCredential` table in the consent-webapp D1 database (managed by the
-consent-manager worker) — never in a config file or the frontend. The worker seeds
-the table once on first use (initial `admin` = a strong key, `viewer` = `snm-123`),
-after which the table is authoritative.
+**Login is validated entirely on the backend.** Accounts live in the
+`AdminDashboardAccount` table in the consent-webapp D1 database (managed by the
+consent-manager worker) — never in a config file or the frontend. On first use the worker
+creates the table and carries over the old role-keyed `AdminDashboardCredential` rows
+(`admin` → username `admin`, `viewer` → username `viewer`), or seeds those two accounts if
+there was nothing to migrate.
 
 Flow: browser → Next.js `/api/login` → worker `/api/admin/dashboard/auth` (checks the
-table) → returns a role → Next.js sets a **signed HMAC session cookie** carrying the
-role. The role gates edit/delete in the Next.js API layer; the worker admin key never
-reaches the browser.
+table) → returns a role → Next.js sets a **signed HMAC session cookie** carrying the role,
+username and key. The role gates edit/delete in the Next.js API layer *and* again in the
+worker, which is what actually enforces it.
 
-**Rotation:** an admin opens **Access & secrets** in the dashboard, views the current
-secrets, and sets a new one for either role. It writes to the DB and takes effect
-immediately for new logins (existing sessions last until they expire — 12h — or log out).
+**Keys are write-only.** No endpoint or page ever returns a stored key. To change one you
+must supply the current key, and only the account holder can change their own — an admin
+cannot set someone else's. A forgotten key therefore has no reset: an admin removes the
+account and adds it again. Changing your own key re-issues your session cookie, so you stay
+signed in; other sessions holding the old key stop working at once.
 
 ## Setup (local dev)
 
@@ -79,8 +90,8 @@ immediately for new logins (existing sessions last until they expire — 12h —
    test worker instead of the `https://manager.consentbit.com` default.
 3. Deploy the worker so the `/api/admin/dashboard/*` routes exist
    (`cd ../consent-manager && npx wrangler deploy`).
-4. `npm run dev` → http://localhost:4000. Sign in with the seeded `snm-123` (viewer) or
-   the seeded admin key, then rotate them on the Access page.
+4. `npm run dev` → http://localhost:4000. Sign in as the seeded `viewer` / `admin`
+   account, then change the key on the Access page.
 
 > No secrets go in `.env.local` — the login secrets are in the backend DB, and the app
 > has no key of its own.

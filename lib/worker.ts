@@ -5,18 +5,17 @@
  * These helpers run exclusively in Next.js route handlers (server-to-server), so
  * there is no CORS involved.
  *
- * Auth: there is NO deployment-level admin key. The X-Admin-Key header carries the
- * secret the operator typed at login — stored in the backend's
- * AdminDashboardCredential table and rotatable from the Access page — read here out
- * of the httpOnly session cookie. The Worker re-checks it (and its role) against the
- * table on every call.
+ * Auth: there is NO deployment-level admin key. The X-Admin-User / X-Admin-Key
+ * headers carry the username and key the operator typed at login — an account in
+ * the backend's AdminDashboardAccount table — read here out of the httpOnly session
+ * cookie. The Worker re-checks them (and the role they grant) on every call.
  *
  * Env (both optional):
  *   WORKER_BASE_URL   e.g. https://manager.consentbit.com  (default; no trailing slash)
  *   WORKER_ADMIN_KEY  legacy fallback — the Worker's ADMIN_SECRET. Only used for
  *                     calls made outside a session; unset in normal deployments.
  */
-import { getSessionKey } from "./auth";
+import { getSessionCredentials } from "./auth";
 
 function baseUrl(): string {
   const raw = process.env.WORKER_BASE_URL || "https://manager.consentbit.com";
@@ -55,12 +54,14 @@ export async function workerFetch(
     method?: string;
     body?: unknown;
     query?: Record<string, string | undefined>;
-    /** Explicit credential — used by the login route, before a session exists. */
+    /** Explicit credentials — used by the login route, before a session exists. */
+    adminUser?: string;
     adminKey?: string;
   } = {}
 ): Promise<WorkerResult> {
-  const adminKey =
-    options.adminKey || (await getSessionKey()) || process.env.WORKER_ADMIN_KEY || "";
+  const session = options.adminKey ? null : await getSessionCredentials();
+  const adminKey = options.adminKey || session?.key || process.env.WORKER_ADMIN_KEY || "";
+  const adminUser = options.adminUser || session?.username || "";
   if (!adminKey) {
     return {
       ok: false,
@@ -77,6 +78,7 @@ export async function workerFetch(
   }
 
   const headers: Record<string, string> = {
+    "X-Admin-User": adminUser,
     "X-Admin-Key": adminKey,
     // Satisfies the Worker CSRF guard for mutating methods (defense in depth;
     // these routes are also CSRF-exempt as PUBLIC transport).

@@ -6,22 +6,25 @@ import { workerFetch } from "@/lib/worker";
 export const runtime = "edge";
 
 export async function POST(req: NextRequest) {
+  let username = "";
   let secret = "";
   try {
-    const body = (await req.json()) as { secret?: unknown };
+    const body = (await req.json()) as { username?: unknown; secret?: unknown };
+    username = String(body?.username ?? "").trim().toLowerCase();
     secret = String(body?.secret ?? "");
   } catch {
     return NextResponse.json({ error: "Bad request" }, { status: 400 });
   }
-  if (!secret) {
-    return NextResponse.json({ error: "Enter a key" }, { status: 400 });
+  if (!username || !secret) {
+    return NextResponse.json({ error: "Enter your username and key" }, { status: 400 });
   }
 
-  // Login is validated by the BACKEND (worker → AdminDashboardCredential table).
-  // The typed secret doubles as the credential for the call itself.
+  // Login is validated by the BACKEND (worker → AdminDashboardAccount table).
+  // The typed credentials double as the credentials for the call itself.
   const r = await workerFetch("/api/admin/dashboard/auth", {
     method: "POST",
-    body: { secret },
+    body: { username, secret },
+    adminUser: username,
     adminKey: secret,
   });
 
@@ -29,15 +32,19 @@ export async function POST(req: NextRequest) {
   if (!r.ok || !role) {
     const status = r.status === 500 || r.status === 502 || r.status === 503 ? r.status : 401;
     return NextResponse.json(
-      { error: status === 401 ? "Incorrect key" : r.data?.error || "Login unavailable" },
+      {
+        error:
+          status === 401 ? "Incorrect username or key" : r.data?.error || "Login unavailable",
+      },
       { status }
     );
   }
 
-  // The secret rides along in the (httpOnly, signed) session so every later call
-  // can authenticate to the worker as this operator.
-  const token = await createSessionToken(role, secret);
-  const res = NextResponse.json({ ok: true, role });
+  // The credentials ride along in the (httpOnly, signed) session so every later
+  // call can authenticate to the worker as this operator.
+  const resolvedUser = String(r.data?.username || username);
+  const token = await createSessionToken(role, resolvedUser, secret);
+  const res = NextResponse.json({ ok: true, role, username: resolvedUser });
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",

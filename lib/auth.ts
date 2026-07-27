@@ -23,9 +23,10 @@ export async function getRole(): Promise<Role | null> {
   return (await getSession())?.role ?? null;
 }
 
-/** The login secret of the current session — sent to the worker as X-Admin-Key. */
-export async function getSessionKey(): Promise<string | null> {
-  return (await getSession())?.key ?? null;
+/** The credentials of the current session — sent to the worker as X-Admin-User/Key. */
+export async function getSessionCredentials(): Promise<{ username: string; key: string } | null> {
+  const s = await getSession();
+  return s ? { username: s.username, key: s.key } : null;
 }
 
 export async function isAuthed(): Promise<boolean> {

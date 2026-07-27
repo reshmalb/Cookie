@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 function LoginInner() {
   const router = useRouter();
   const params = useSearchParams();
+  const [username, setUsername] = useState("");
   const [secret, setSecret] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -18,7 +19,7 @@ function LoginInner() {
       const res = await fetch("/api/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ secret }),
+        body: JSON.stringify({ username, secret }),
       });
       if (res.ok) {
         const next = params.get("next") || "/";
@@ -49,18 +50,36 @@ function LoginInner() {
         {error && <div className="notice err">{error}</div>}
 
         <form onSubmit={submit}>
+          <label className="field" style={{ marginBottom: 12 }}>
+            <span className="lbl">Username</span>
+            <input
+              className="input"
+              autoFocus
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="e.g. admin"
+            />
+          </label>
           <label className="field">
-            <span className="lbl">Admin key</span>
+            <span className="lbl">Access key</span>
             <input
               className="input"
               type="password"
-              autoFocus
+              autoComplete="current-password"
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
               placeholder="Enter your access key"
             />
           </label>
-          <button className="btn primary" type="submit" disabled={loading || !secret} style={{ width: "100%" }}>
+          <button
+            className="btn primary"
+            type="submit"
+            disabled={loading || !username.trim() || !secret}
+            style={{ width: "100%" }}
+          >
             {loading ? <span className="spinner" /> : "Sign in"}
           </button>
         </form>

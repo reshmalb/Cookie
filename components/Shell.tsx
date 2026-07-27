@@ -7,7 +7,7 @@ import { useRole } from "./useRole";
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { role } = useRole();
+  const { role, username } = useRole();
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -34,15 +34,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/users") ? "active" : ""}`} href="/users">
           ◉ Users
         </Link>
-        {role === "admin" && (
+        {role && (
           <Link className={`nav-link ${isActive("/access") ? "active" : ""}`} href="/access">
-            ⚿ Access & secrets
+            {role === "admin" ? "⚿ Access & accounts" : "⚿ My access key"}
           </Link>
         )}
 
         <div className="sidebar-foot">
           {role && (
             <div style={{ padding: "8px 12px" }}>
+              {username && (
+                <div className="mono" style={{ fontSize: 12, marginBottom: 6 }}>{username}</div>
+              )}
               <span className={`badge ${role === "admin" ? "ok" : "muted"}`}>
                 {role === "admin" ? "admin" : "viewer (read-only)"}
               </span>
