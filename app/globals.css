@@ -176,8 +176,19 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary)
 
 /* Modal */
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
-.modal { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px; width: 100%; max-width: 460px; }
+.modal { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px; width: 100%; max-width: 560px; }
 .modal h3 { margin: 0 0 8px; }
+
+/* Expandable table rows (accordion) */
+.chevron-btn {
+  background: none; border: none; color: var(--muted); cursor: pointer;
+  padding: 4px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+}
+.chevron-btn:hover { color: var(--text); background: var(--surface-2); }
+.accordion-row > td { background: var(--surface-2); padding: 0; }
+.accordion-row:hover { background: none; }
+.accordion-body { padding: 18px 20px 20px; }
+.accordion-body .table-wrap { background: var(--surface); }
 
 /* Login */
 .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }

@@ -1,9 +1,10 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
+import { useRole } from "@/components/useRole";
 
 type Platform = "all" | "webflow" | "framer" | "webapp";
 
@@ -18,6 +19,43 @@ interface UserRow {
   plans: string[];
   statuses: string[];
   internal?: boolean;
+}
+
+/* Shape of the detail payload used by the expanded (accordion) row. */
+interface SiteRow {
+  id: string;
+  name: string;
+  domain: string;
+  platform: string;
+  verified: number;
+  isLegacy: number;
+  createdAt: string | null;
+}
+interface Sub {
+  id: string;
+  planType: string;
+  interval: string;
+  status: string;
+  currentPeriodEnd: string | null;
+  amountCents: number | null;
+}
+interface Org {
+  id: string;
+  name: string;
+  createdAt: string | null;
+  sites: SiteRow[];
+  subscriptions: Sub[];
+}
+interface Detail {
+  id: string;
+  email: string;
+  name: string | null;
+  createdAt: string | null;
+  orgCount: number;
+  siteCount: number;
+  organizations: Org[];
+  memberOf: { organizationId: string; role: string; joinedAt: string | null }[];
+  sessionCount: number;
 }
 
 const PLATFORM_OPTIONS: { v: Platform; label: string }[] = [
@@ -60,6 +98,35 @@ function fmtDate(s: string | null) {
   return isNaN(d.getTime()) ? s : d.toLocaleDateString();
 }
 
+function money(cents: number | null) {
+  if (cents === null || cents === undefined) return "—";
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
+/** Chevron that points down when collapsed and up when expanded. */
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{
+        transition: "transform .15s ease",
+        transform: open ? "rotate(180deg)" : "none",
+        display: "block",
+      }}
+      aria-hidden="true"
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
+
 function PlatformBadges({ platforms }: { platforms: string[] }) {
   if (!platforms.length) return <span className="badge muted">no sites</span>;
   return (
@@ -93,9 +160,133 @@ function StatusBadges({ statuses }: { statuses?: string[] }) {
   );
 }
 
+/**
+ * Body of an expanded row: the user's details plus every organization and site
+ * they own. Fetched lazily the first time a row is opened.
+ */
+function UserAccordion({ id }: { id: string }) {
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/users/${id}`)
+      .then(async (res) => {
+        const j = (await res.json()) as Detail & { error?: string };
+        if (!res.ok) throw new Error(j.error || "Failed to load");
+        return j;
+      })
+      .then((j) => { if (alive) setDetail(j); })
+      .catch((e) => { if (alive) setError(e.message); });
+    return () => { alive = false; };
+  }, [id]);
+
+  if (error) return <div className="notice err" style={{ margin: 0 }}>{error}</div>;
+  if (!detail) {
+    return (
+      <div className="loading-block" style={{ padding: "18px 0" }}>
+        <span className="spinner" /> Loading details…
+      </div>
+    );
+  }
+
+  return (
+    <div className="accordion-body">
+      <div className="kv">
+        <div className="k">User ID</div>
+        <div className="mono">{detail.id}</div>
+        <div className="k">Name</div>
+        <div>{detail.name || <span className="muted">—</span>}</div>
+        <div className="k">Created</div>
+        <div className="muted">{fmtDate(detail.createdAt)}</div>
+        <div className="k">Organizations</div>
+        <div>{detail.orgCount}</div>
+        <div className="k">Sites</div>
+        <div>{detail.siteCount}</div>
+        <div className="k">Active sessions</div>
+        <div>{detail.sessionCount}</div>
+        {detail.memberOf?.length > 0 && (
+          <>
+            <div className="k">Member of</div>
+            <div>{detail.memberOf.length} other organization{detail.memberOf.length === 1 ? "" : "s"}</div>
+          </>
+        )}
+      </div>
+
+      {detail.organizations.length === 0 ? (
+        <p className="muted" style={{ margin: "12px 0 0" }}>No organizations.</p>
+      ) : (
+        detail.organizations.map((org) => (
+          <div key={org.id} style={{ marginTop: 16 }}>
+            <div className="row-between" style={{ marginBottom: 8 }}>
+              <b>{org.name || "Untitled organization"}</b>
+              <span className="muted" style={{ fontSize: 12 }}>
+                {org.sites.length} site{org.sites.length === 1 ? "" : "s"} · created {fmtDate(org.createdAt)}
+              </span>
+            </div>
+
+            {org.subscriptions.length > 0 && (
+              <div className="chip-row" style={{ marginBottom: 8 }}>
+                {org.subscriptions.map((s) => (
+                  <span key={s.id} className={`badge st-${s.status}`}>
+                    {s.planType} · {s.interval} · {money(s.amountCents)}
+                    {s.currentPeriodEnd ? ` · until ${fmtDate(s.currentPeriodEnd)}` : ""}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {org.sites.length === 0 ? (
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>No sites in this organization.</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Domain</th>
+                      <th>Name</th>
+                      <th>Platform</th>
+                      <th>Verified</th>
+                      <th>Created</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {org.sites.map((s) => (
+                      <tr key={s.id} style={{ cursor: "default" }}>
+                        <td className="mono">{s.domain || "—"}</td>
+                        <td>{s.name || <span className="muted">—</span>}</td>
+                        <td>
+                          <span className={`badge ${s.platform}`}>{s.platform}</span>
+                          {s.isLegacy ? <span className="badge internal" style={{ marginLeft: 6 }}>legacy</span> : null}
+                        </td>
+                        <td>
+                          <span className={`badge ${s.verified ? "ok" : "muted"}`}>
+                            {s.verified ? "verified" : "not verified"}
+                          </span>
+                        </td>
+                        <td className="muted">{fmtDate(s.createdAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ))
+      )}
+
+      <div style={{ marginTop: 14 }}>
+        <Link className="btn" href={`/users/${detail.id}`}>Open full detail page →</Link>
+      </div>
+    </div>
+  );
+}
+
 function UsersInner() {
   const router = useRouter();
   const params = useSearchParams();
+  const { role } = useRole();
+  const canManage = role === "admin";
 
   const platform = (params.get("platform") as Platform) || "all";
   const plan = params.get("plan") || "all";
@@ -108,6 +299,38 @@ function UsersInner() {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  // accordion + selection
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [showBulkDelete, setShowBulkDelete] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  function toggleExpanded(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelected(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll(checked: boolean) {
+    setSelected(checked ? new Set(users.map((u) => u.id)) : new Set());
+  }
+
+  const selectedUsers = users.filter((u) => selected.has(u.id));
 
   // Build year options: 2023 → current year.
   const currentYear = new Date().getFullYear();
@@ -131,7 +354,43 @@ function UsersInner() {
 
   useEffect(() => {
     load(new URLSearchParams(params.toString()));
+    // A new result set invalidates any selection/expansion from the previous one.
+    setSelected(new Set());
+    setExpanded(new Set());
   }, [params, load]);
+
+  async function doBulkDelete() {
+    setDeleting(true);
+    setError("");
+    setNotice("");
+    try {
+      const ids = selectedUsers.map((u) => u.id).join(",");
+      const res = await fetch(`/api/users?ids=${encodeURIComponent(ids)}&confirm=DELETE`, {
+        method: "DELETE",
+      });
+      const j = (await res.json()) as {
+        deletedCount?: number;
+        requested?: number;
+        error?: string;
+      };
+      if (!res.ok || j.error) throw new Error(j.error || "Delete failed");
+
+      setNotice(
+        `Deleted ${j.deletedCount ?? selectedUsers.length} user${
+          (j.deletedCount ?? selectedUsers.length) === 1 ? "" : "s"
+        } and all their data.`
+      );
+      setSelected(new Set());
+      setExpanded(new Set());
+      setShowBulkDelete(false);
+      setConfirmText("");
+      load(new URLSearchParams(params.toString()));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   // Push a new URL with one filter changed (which re-triggers the effect above).
   function setParam(key: string, value: string) {
@@ -208,6 +467,7 @@ function UsersInner() {
       </div>
 
       {error && <div className="notice err">{error}</div>}
+      {notice && <div className="notice ok">{notice}</div>}
 
       {loading ? (
         <div className="loading-block"><span className="spinner" /> Loading users…</div>
@@ -215,11 +475,41 @@ function UsersInner() {
         <div className="card empty">No users match these filters.</div>
       ) : (
         <>
-          <p className="muted" style={{ margin: "4px 0 10px" }}>{users.length} user{users.length === 1 ? "" : "s"}</p>
+          <div className="row-between" style={{ margin: "4px 0 10px" }}>
+            <p className="muted" style={{ margin: 0 }}>
+              {users.length} user{users.length === 1 ? "" : "s"}
+              {selected.size > 0 && ` · ${selected.size} selected`}
+            </p>
+            {canManage && selected.size > 0 && (
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn" onClick={() => setSelected(new Set())}>
+                  Clear selection
+                </button>
+                <button className="btn danger" onClick={() => setShowBulkDelete(true)}>
+                  Delete {selected.size} user{selected.size === 1 ? "" : "s"} everywhere
+                </button>
+              </div>
+            )}
+          </div>
+
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
+                  <th style={{ width: 34 }} />
+                  {canManage && (
+                    <th style={{ width: 34 }}>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all users"
+                        checked={selected.size > 0 && selected.size === users.length}
+                        ref={(el) => {
+                          if (el) el.indeterminate = selected.size > 0 && selected.size < users.length;
+                        }}
+                        onChange={(e) => toggleSelectAll(e.target.checked)}
+                      />
+                    </th>
+                  )}
                   <th>Email</th>
                   <th>Name</th>
                   <th>Platform</th>
@@ -230,24 +520,109 @@ function UsersInner() {
                 </tr>
               </thead>
               <tbody>
-                {users.map((u) => (
-                  <tr key={u.id} onClick={() => router.push(`/users/${u.id}`)}>
-                    <td>
-                      <Link href={`/users/${u.id}`}>{u.email}</Link>
-                      {u.internal && <span className="badge internal" style={{ marginLeft: 6 }}>internal</span>}
-                    </td>
-                    <td>{u.name || <span className="muted">—</span>}</td>
-                    <td><PlatformBadges platforms={u.platforms} /></td>
-                    <td><PlanBadges plans={u.plans} /></td>
-                    <td><StatusBadges statuses={u.statuses} /></td>
-                    <td>{u.siteCount}</td>
-                    <td className="muted">{fmtDate(u.createdAt)}</td>
-                  </tr>
-                ))}
+                {users.map((u) => {
+                  const open = expanded.has(u.id);
+                  const cols = canManage ? 9 : 8;
+                  return (
+                    <React.Fragment key={u.id}>
+                      <tr
+                        className={selected.has(u.id) ? "row-selected" : undefined}
+                        onClick={() => toggleExpanded(u.id)}
+                      >
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <button
+                            className="chevron-btn"
+                            aria-label={open ? `Collapse ${u.email}` : `Expand ${u.email}`}
+                            aria-expanded={open}
+                            onClick={() => toggleExpanded(u.id)}
+                          >
+                            <Chevron open={open} />
+                          </button>
+                        </td>
+                        {canManage && (
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${u.email}`}
+                              checked={selected.has(u.id)}
+                              onChange={() => toggleSelected(u.id)}
+                            />
+                          </td>
+                        )}
+                        <td>
+                          <Link href={`/users/${u.id}`} onClick={(e) => e.stopPropagation()}>
+                            {u.email}
+                          </Link>
+                          {u.internal && <span className="badge internal" style={{ marginLeft: 6 }}>internal</span>}
+                        </td>
+                        <td>{u.name || <span className="muted">—</span>}</td>
+                        <td><PlatformBadges platforms={u.platforms} /></td>
+                        <td><PlanBadges plans={u.plans} /></td>
+                        <td><StatusBadges statuses={u.statuses} /></td>
+                        <td>{u.siteCount}</td>
+                        <td className="muted">{fmtDate(u.createdAt)}</td>
+                      </tr>
+                      {open && (
+                        <tr className="accordion-row">
+                          <td colSpan={cols} style={{ whiteSpace: "normal" }}>
+                            <UserAccordion id={u.id} />
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </>
+      )}
+
+      {/* Bulk delete modal */}
+      {showBulkDelete && (
+        <div className="overlay" onClick={() => !deleting && setShowBulkDelete(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Delete {selectedUsers.length} user{selectedUsers.length === 1 ? "" : "s"} everywhere</h3>
+            <p className="muted">
+              This permanently deletes each user and <b>all related rows</b> — organizations,
+              sites, consents, cookies, scans, subscriptions and sessions. It cannot be undone.
+            </p>
+            <div className="table-wrap" style={{ maxHeight: 200, overflowY: "auto", margin: "12px 0" }}>
+              <table>
+                <tbody>
+                  {selectedUsers.map((u) => (
+                    <tr key={u.id} style={{ cursor: "default" }}>
+                      <td className="mono">{u.email}</td>
+                      <td className="muted">{u.siteCount} site{u.siteCount === 1 ? "" : "s"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted">
+              Type <b>DELETE</b> to confirm.
+            </p>
+            <input
+              className="input"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder="DELETE"
+              style={{ marginBottom: 16 }}
+            />
+            <div className="chip-row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn" onClick={() => setShowBulkDelete(false)} disabled={deleting}>
+                Cancel
+              </button>
+              <button
+                className="btn danger"
+                onClick={doBulkDelete}
+                disabled={deleting || confirmText !== "DELETE"}
+              >
+                {deleting ? <span className="spinner" /> : `Delete ${selectedUsers.length} permanently`}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );
