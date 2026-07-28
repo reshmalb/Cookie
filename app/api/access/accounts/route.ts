@@ -12,6 +12,7 @@ export const runtime = "edge";
  *
  *   GET    → admin: all accounts; viewer: just itself. Never includes keys.
  *   POST   { action: 'create', username, secret }           admin only
+ *          { action: 'rename', username, newUsername }      admin only
  *          { action: 'change-key', currentSecret, secret }  own account only
  *   DELETE ?username=                                       admin only, viewers only
  */
@@ -42,6 +43,7 @@ export async function POST(req: NextRequest) {
     body: {
       action,
       username: body?.username,
+      newUsername: body?.newUsername,
       currentSecret: body?.currentSecret,
       secret,
     },
@@ -49,17 +51,33 @@ export async function POST(req: NextRequest) {
 
   const res = NextResponse.json(r.data, { status: r.status });
 
-  // Rotating your own key invalidates the credential this session carries —
-  // re-issue the cookie with the new one so you aren't logged out mid-action.
-  if (r.ok && action === "change-key" && secret) {
-    const token = await createSessionToken(session.role, session.username, secret);
-    res.cookies.set(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: req.nextUrl.protocol === "https:",
-      path: "/",
-      maxAge: 60 * 60 * 12,
-    });
+  // Either action can invalidate the credentials this session carries — rotating
+  // your own key, or renaming your own account. Re-issue the cookie so you aren't
+  // logged out mid-action.
+  if (r.ok) {
+    let nextUsername = session.username;
+    let nextKey: string | null = null;
+
+    if (action === "change-key" && secret) {
+      nextKey = secret;
+    } else if (action === "rename" && r.data?.previousUsername === session.username) {
+      nextUsername = String(r.data.username);
+    }
+
+    if (nextKey || nextUsername !== session.username) {
+      const token = await createSessionToken(
+        session.role,
+        nextUsername,
+        nextKey || session.key
+      );
+      res.cookies.set(SESSION_COOKIE, token, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: req.nextUrl.protocol === "https:",
+        path: "/",
+        maxAge: 60 * 60 * 12,
+      });
+    }
   }
 
   return res;
