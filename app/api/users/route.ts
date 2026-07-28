@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
       year: searchParams.get("year") || undefined,
       month: searchParams.get("month") || undefined,
       audience: searchParams.get("audience") || undefined,
+      billing: searchParams.get("billing") || undefined,
     },
   });
   return NextResponse.json(r.data, { status: r.status });

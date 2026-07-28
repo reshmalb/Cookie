@@ -64,9 +64,15 @@ const PLATFORM_OPTIONS: { v: Platform; label: string }[] = [
   { v: "webapp", label: "Webapp" },
 ];
 
-const PLAN_OPTIONS = [
-  { v: "all", label: "All plans" },
+const BILLING_OPTIONS = [
+  { v: "all", label: "Free + paid" },
   { v: "free", label: "Free" },
+  { v: "paid", label: "Paid" },
+];
+
+/** Shown only when billing === "paid" — narrows to a single paid tier. */
+const PAID_TIER_OPTIONS = [
+  { v: "all", label: "All paid plans" },
   { v: "basic", label: "Basic" },
   { v: "essential", label: "Essential" },
   { v: "growth", label: "Growth" },
@@ -307,6 +313,7 @@ function UsersInner() {
   const year = params.get("year") || "";
   const month = params.get("month") || "";
   const audience = params.get("audience") || "all";
+  const billing = params.get("billing") || "all";
   const [search, setSearch] = useState(params.get("search") || "");
 
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -413,6 +420,16 @@ function UsersInner() {
     router.push("/users?" + qs.toString());
   }
 
+  // Billing owns the tier sub-filter, so leaving "paid" has to drop `plan` too —
+  // otherwise a stale tier keeps filtering a list that no longer shows it.
+  function setBilling(value: string) {
+    const qs = new URLSearchParams(params.toString());
+    if (!value || value === "all") qs.delete("billing");
+    else qs.set("billing", value);
+    if (value !== "paid") qs.delete("plan");
+    router.push("/users?" + qs.toString());
+  }
+
   function submitSearch(e: React.FormEvent) {
     e.preventDefault();
     setParam("search", search);
@@ -425,6 +442,7 @@ function UsersInner() {
 
   const activeFilterCount =
     (platform !== "all" ? 1 : 0) +
+    (billing !== "all" ? 1 : 0) +
     (plan !== "all" ? 1 : 0) +
     (status !== "all" ? 1 : 0) +
     (audience !== "all" ? 1 : 0) +
@@ -446,9 +464,14 @@ function UsersInner() {
         <select className="select" value={platform} onChange={(e) => setParam("platform", e.target.value)}>
           {PLATFORM_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
-        <select className="select" value={plan} onChange={(e) => setParam("plan", e.target.value)}>
-          {PLAN_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+        <select className="select" value={billing} onChange={(e) => setBilling(e.target.value)}>
+          {BILLING_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
+        {billing === "paid" && (
+          <select className="select" value={plan} onChange={(e) => setParam("plan", e.target.value)}>
+            {PAID_TIER_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+          </select>
+        )}
         <select className="select" value={status} onChange={(e) => setParam("status", e.target.value)}>
           {STATUS_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
@@ -574,7 +597,6 @@ function UsersInner() {
                           >
                             {u.email}
                           </a>
-                          {u.internal && <span className="badge internal" style={{ marginLeft: 6 }}>internal</span>}
                         </td>
                         <td>{u.name || <span className="muted">—</span>}</td>
                         <td><PlatformBadges platforms={u.platforms} /></td>
