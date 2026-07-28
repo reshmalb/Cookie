@@ -1,7 +1,6 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
 import { useRole } from "@/components/useRole";
@@ -165,6 +164,7 @@ function StatusBadges({ statuses }: { statuses?: string[] }) {
  * they own. Fetched lazily the first time a row is opened.
  */
 function UserAccordion({ id }: { id: string }) {
+  const router = useRouter();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
 
@@ -276,7 +276,20 @@ function UserAccordion({ id }: { id: string }) {
       )}
 
       <div style={{ marginTop: 14 }}>
-        <Link className="btn" href={`/users/${detail.id}`}>Open full detail page →</Link>
+        {/* An <a> so middle-click / "open in new tab" still work, but the plain
+            left-click is driven by the router — the navigation path this app is
+            actually known to work with. */}
+        <a
+          className="btn"
+          href={`/users/${detail.id}`}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            router.push(`/users/${detail.id}`);
+          }}
+        >
+          Open full detail page →
+        </a>
       </div>
     </div>
   );
@@ -550,9 +563,17 @@ function UsersInner() {
                           </td>
                         )}
                         <td>
-                          <Link href={`/users/${u.id}`} onClick={(e) => e.stopPropagation()}>
+                          <a
+                            href={`/users/${u.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                              e.preventDefault();
+                              router.push(`/users/${u.id}`);
+                            }}
+                          >
                             {u.email}
-                          </Link>
+                          </a>
                           {u.internal && <span className="badge internal" style={{ marginLeft: 6 }}>internal</span>}
                         </td>
                         <td>{u.name || <span className="muted">—</span>}</td>
