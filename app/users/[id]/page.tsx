@@ -7,15 +7,26 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import Shell from "@/components/Shell";
 import { useRole } from "@/components/useRole";
+import SiteLink from "@/components/SiteLink";
+import RegulationBadge from "@/components/RegulationBadge";
 
 interface SiteRow {
   id: string; name: string; domain: string; platform: string; rawPlatform: string | null;
   verified: number; isLegacy: number; legacySource: string | null; createdAt: string | null;
+  bannerType: string | null; regionMode: string | null; regulation: string;
 }
 interface Sub { id: string; stripeSubscriptionId: string | null; planType: string; interval: string; status: string; currentPeriodEnd: string | null; amountCents: number | null; licenseKey: string | null; }
 interface Org { id: string; name: string; createdAt: string | null; sites: SiteRow[]; subscriptions: Sub[]; }
+/** A cookie-checker scan this user claimed by verifying their email. */
+interface Scan {
+  id: string; scanId: string; siteUrl: string | null; scannedUrl: string | null;
+  purpose: string | null; claimedAt: string | null; scanDate: string | null;
+  emailedAt: string | null; grade: string | null; totalCookies: number | null;
+}
 interface Detail {
-  id: string; email: string; name: string | null; createdAt: string | null; updatedAt: string | null;
+  id: string; email: string; billingEmail: string | null; name: string | null;
+  scans: Scan[];
+  createdAt: string | null; updatedAt: string | null;
   orgCount: number; siteCount: number; platforms: string[];
   organizations: Org[];
   memberOf: { organizationId: string; role: string; joinedAt: string | null }[];
@@ -211,6 +222,12 @@ export default function UserDetailPage() {
         ) : (
           <div className="kv">
             <div className="k">Email</div><div>{detail.email}</div>
+            <div className="k">Billing email</div>
+            <div>
+              {detail.billingEmail
+                ? detail.billingEmail
+                : <span className="muted">not set — invoices go to the account email</span>}
+            </div>
             <div className="k">Name</div><div>{detail.name || "—"}</div>
             <div className="k">Platforms</div>
             <div className="chip-row">
@@ -265,7 +282,7 @@ export default function UserDetailPage() {
                           />
                         </th>
                       )}
-                      <th>Domain</th><th>Name</th><th>Platform</th><th>Verified</th><th>Legacy</th>
+                      <th>Domain</th><th>Name</th><th>Platform</th><th>Regulation</th><th>Verified</th><th>Legacy</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -286,9 +303,10 @@ export default function UserDetailPage() {
                             />
                           </td>
                         )}
-                        <td>{s.domain}</td>
+                        <td className="mono"><SiteLink domain={s.domain} /></td>
                         <td>{s.name}</td>
                         <td><span className={`badge ${s.platform}`}>{s.rawPlatform || s.platform}</span></td>
+                        <td><RegulationBadge regulation={s.regulation} /></td>
                         <td>{s.verified ? <span className="badge ok">yes</span> : <span className="badge muted">no</span>}</td>
                         <td>{s.isLegacy ? <span className="badge muted">{s.legacySource || "legacy"}</span> : "—"}</td>
                       </tr>
@@ -344,6 +362,44 @@ export default function UserDetailPage() {
             </table>
           </div>
         </>
+      )}
+
+      {/* Cookie-checker scans this user claimed. Empty is normal — see the note. */}
+      <div className="section-title">Cookie checker</div>
+      {!detail.scans?.length ? (
+        <div className="card empty">
+          No cookie-checker scans linked to this user.
+          <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+            A scan is linked only when someone signs up or logs in directly from a scan result.
+            Scans run anonymously, or before this link was recorded, never appear here.
+          </div>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Domain</th><th>URL scanned</th><th>Grade</th><th>Cookies</th>
+                <th>Claimed</th><th>Via</th><th>Report emailed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {detail.scans.map((s) => (
+                <tr key={s.id} style={{ cursor: "default" }}>
+                  <td>{s.siteUrl || "—"}</td>
+                  <td className="mono" style={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {s.scannedUrl || "—"}
+                  </td>
+                  <td>{s.grade ? <span className="badge ok">{s.grade}</span> : <span className="badge muted">—</span>}</td>
+                  <td>{s.totalCookies ?? "—"}</td>
+                  <td className="muted">{fmt(s.claimedAt)}</td>
+                  <td><span className="badge muted">{s.purpose || "—"}</span></td>
+                  <td className="muted">{s.emailedAt ? fmt(s.emailedAt) : "no"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {/* Delete modal */}

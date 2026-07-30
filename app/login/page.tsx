@@ -1,7 +1,9 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import ThemeToggle from "@/components/ThemeToggle";
 
 function LoginInner() {
   const router = useRouter();
@@ -51,7 +53,7 @@ function LoginInner() {
 
         <form onSubmit={submit}>
           <label className="field" style={{ marginBottom: 12 }}>
-            <span className="lbl">Username</span>
+            <span className="lbl">Email</span>
             <input
               className="input"
               autoFocus
@@ -60,20 +62,23 @@ function LoginInner() {
               spellCheck={false}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. admin"
+              placeholder="you@company.com"
             />
           </label>
-          <label className="field">
-            <span className="lbl">Access key</span>
+          <label className="field" style={{ marginBottom: 8 }}>
+            <span className="lbl">Password</span>
             <input
               className="input"
               type="password"
               autoComplete="current-password"
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
-              placeholder="Enter your access key"
+              placeholder="Enter your password"
             />
           </label>
+          <div style={{ textAlign: "right", marginBottom: 14 }}>
+            <Link href="/forgot" style={{ fontSize: 13 }}>Forgot password?</Link>
+          </div>
           <button
             className="btn primary"
             type="submit"
@@ -83,6 +88,12 @@ function LoginInner() {
             {loading ? <span className="spinner" /> : "Sign in"}
           </button>
         </form>
+
+        {/* The sign-in page renders outside Shell, so it needs its own switch —
+            otherwise the theme is unreachable until after you log in. */}
+        <div style={{ display: "flex", justifyContent: "center", marginTop: 18 }}>
+          <div style={{ width: "auto" }}><ThemeToggle /></div>
+        </div>
       </div>
     </div>
   );

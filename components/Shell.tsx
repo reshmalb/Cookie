@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useRole } from "./useRole";
+import { useRole, clearRoleCache } from "./useRole";
+import { invalidateCache } from "./useCachedFetch";
+import ThemeToggle from "./ThemeToggle";
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -14,6 +16,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   async function logout() {
     await fetch("/api/login", { method: "DELETE" });
+    // Everything cached in this tab belongs to the operator who just signed out.
+    clearRoleCache();
+    invalidateCache("/api/");
     router.replace("/login");
   }
 
@@ -34,9 +39,20 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/users") ? "active" : ""}`} href="/users">
           ◉ Users
         </Link>
+        <Link className={`nav-link ${isActive("/sites") ? "active" : ""}`} href="/sites">
+          ⬡ Banner Activated Sites
+        </Link>
+        <Link className={`nav-link ${isActive("/scans") ? "active" : ""}`} href="/scans">
+          ⌕ Cookie Checker List
+        </Link>
+        {role === "admin" && (
+          <Link className={`nav-link ${isActive("/activity") ? "active" : ""}`} href="/activity">
+            ☰ Activity log
+          </Link>
+        )}
         {role && (
           <Link className={`nav-link ${isActive("/access") ? "active" : ""}`} href="/access">
-            {role === "admin" ? "⚿ Access & accounts" : "⚿ My access key"}
+            {role === "admin" ? "⚿ Access & accounts" : "⚿ My password"}
           </Link>
         )}
 
@@ -51,6 +67,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               </span>
             </div>
           )}
+          <ThemeToggle />
           <button
             className="nav-link"
             onClick={logout}

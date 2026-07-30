@@ -1,8 +1,32 @@
+/*
+ * Theming
+ * -------
+ * Dark is the default (it is what this dashboard has always been), so the dark
+ * tokens live on :root and light is expressed purely as an override.
+ *
+ * Three selectors, in cascade order:
+ *   :root                                     dark — the default
+ *   @media (prefers-color-scheme: light)      follow the OS, but ONLY while the
+ *     :root:not([data-theme])                 operator hasn't chosen explicitly
+ *   :root[data-theme="light"]                 an explicit choice always wins
+ *
+ * The :not([data-theme]) guard is what makes "OS is light, I picked dark" work:
+ * setting the attribute takes the element out of the media query's reach.
+ *
+ * data-theme is stamped on <html> by an inline script in layout.tsx before first
+ * paint, so there is no flash and React never owns the attribute — which is also
+ * why the toggle can't cause a hydration mismatch.
+ */
 :root {
+  /* Tells the browser to render native widgets (scrollbars, date pickers, the
+     checkbox chrome) in the matching palette. */
+  color-scheme: dark;
+
   --bg: #0b0f17;
   --surface: #131a26;
   --surface-2: #1a2333;
   --border: #263143;
+  --border-strong: #37455c;
   --text: #e6edf5;
   --muted: #8a99ad;
   --primary: #3b82f6;
@@ -14,7 +38,111 @@
   --framer: #a855f7;
   --webapp: #06b6d4;
   --radius: 10px;
+
+  /* Badge / notice tints — background wash + the text colour that reads on it.
+     These cannot be a single accent per theme: a colour with enough contrast on
+     #0b0f17 is unreadable on #ffffff and vice versa. */
+  --tint-blue: rgba(59,130,246,.18);      --on-blue: #93b4fc;
+  --tint-purple: rgba(168,85,247,.18);    --on-purple: #cd9cf7;
+  --tint-green: rgba(34,197,94,.18);      --on-green: #6ee7a0;
+  --tint-amber: rgba(234,179,8,.16);      --on-amber: #f5d675;
+  --tint-red: rgba(239,68,68,.16);        --on-red: #fca5a5;
+  --tint-cyan: rgba(6,182,212,.18);       --on-cyan: #5fd4e6;
+  --tint-webflow: rgba(67,83,255,.18);    --on-webflow: #8b97ff;
+
+  --notice-err-bg: rgba(239,68,68,.12);   --notice-err-fg: #fca5a5;  --notice-err-bd: rgba(239,68,68,.3);
+  --notice-ok-bg: rgba(34,197,94,.12);    --notice-ok-fg: #86efac;   --notice-ok-bd: rgba(34,197,94,.3);
+  --notice-warn-bg: rgba(234,179,8,.1);   --notice-warn-fg: #fde68a; --notice-warn-bd: rgba(234,179,8,.3);
+
+  --row-selected: rgba(239,68,68,.10);
+  --row-selected-hover: rgba(239,68,68,.16);
+  --overlay: rgba(0,0,0,.6);
+
+  --spinner-track: rgba(255,255,255,.3);
+  --spinner-head: #fff;
+  --select-arrow-stroke: %238a99ad;
 }
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+
+    --bg: #f5f7fa;
+    --surface: #ffffff;
+    --surface-2: #eef2f7;
+    --border: #dbe2ec;
+    --border-strong: #b6c3d4;
+    --text: #0f172a;
+    --muted: #5a6b80;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --danger: #dc2626;
+    --danger-hover: #b91c1c;
+    --success: #16a34a;
+
+    --tint-blue: rgba(37,99,235,.12);     --on-blue: #1d4ed8;
+    --tint-purple: rgba(147,51,234,.12);  --on-purple: #7e22ce;
+    --tint-green: rgba(22,163,74,.13);    --on-green: #15803d;
+    --tint-amber: rgba(217,119,6,.14);    --on-amber: #b45309;
+    --tint-red: rgba(220,38,38,.11);      --on-red: #b91c1c;
+    --tint-cyan: rgba(8,145,178,.13);     --on-cyan: #0e7490;
+    --tint-webflow: rgba(67,83,255,.12);  --on-webflow: #3341cc;
+
+    --notice-err-bg: rgba(220,38,38,.08);  --notice-err-fg: #b91c1c;  --notice-err-bd: rgba(220,38,38,.25);
+    --notice-ok-bg: rgba(22,163,74,.09);   --notice-ok-fg: #15803d;   --notice-ok-bd: rgba(22,163,74,.25);
+    --notice-warn-bg: rgba(217,119,6,.09); --notice-warn-fg: #b45309; --notice-warn-bd: rgba(217,119,6,.25);
+
+    --row-selected: rgba(220,38,38,.07);
+    --row-selected-hover: rgba(220,38,38,.12);
+    --overlay: rgba(15,23,42,.45);
+
+    --spinner-track: rgba(15,23,42,.18);
+    --spinner-head: #0f172a;
+    --select-arrow-stroke: %235a6b80;
+  }
+}
+
+:root[data-theme="light"] {
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --surface-2: #eef2f7;
+  --border: #dbe2ec;
+  --border-strong: #b6c3d4;
+  --text: #0f172a;
+  --muted: #5a6b80;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --danger: #dc2626;
+  --danger-hover: #b91c1c;
+  --success: #16a34a;
+
+  --tint-blue: rgba(37,99,235,.12);     --on-blue: #1d4ed8;
+  --tint-purple: rgba(147,51,234,.12);  --on-purple: #7e22ce;
+  --tint-green: rgba(22,163,74,.13);    --on-green: #15803d;
+  --tint-amber: rgba(217,119,6,.14);    --on-amber: #b45309;
+  --tint-red: rgba(220,38,38,.11);      --on-red: #b91c1c;
+  --tint-cyan: rgba(8,145,178,.13);     --on-cyan: #0e7490;
+  --tint-webflow: rgba(67,83,255,.12);  --on-webflow: #3341cc;
+
+  --notice-err-bg: rgba(220,38,38,.08);  --notice-err-fg: #b91c1c;  --notice-err-bd: rgba(220,38,38,.25);
+  --notice-ok-bg: rgba(22,163,74,.09);   --notice-ok-fg: #15803d;   --notice-ok-bd: rgba(22,163,74,.25);
+  --notice-warn-bg: rgba(217,119,6,.09); --notice-warn-fg: #b45309; --notice-warn-bd: rgba(217,119,6,.25);
+
+  --row-selected: rgba(220,38,38,.07);
+  --row-selected-hover: rgba(220,38,38,.12);
+  --overlay: rgba(15,23,42,.45);
+
+  --spinner-track: rgba(15,23,42,.18);
+  --spinner-head: #0f172a;
+  --select-arrow-stroke: %235a6b80;
+}
+
+/* Explicit dark. Same values as :root — it exists so that choosing dark on a
+   light-preferring OS escapes the media query above. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -57,6 +185,26 @@ a { color: inherit; text-decoration: none; }
 .nav-link:hover { background: var(--surface-2); color: var(--text); }
 .nav-link.active { background: var(--surface-2); color: var(--text); }
 .sidebar-foot { margin-top: auto; }
+
+/* Theme toggle.
+   Both labels are always in the DOM and CSS picks which one shows, so the markup
+   is identical on the server and the client — a JS-driven label would differ and
+   trip a hydration warning. */
+.theme-toggle {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 12px; border-radius: 8px; border: none; background: none;
+  color: var(--muted); font-weight: 500; font-size: 14px; cursor: pointer;
+  text-align: left; font-family: inherit;
+}
+.theme-toggle:hover { background: var(--surface-2); color: var(--text); }
+.theme-when-light { display: none; }
+.theme-when-dark { display: inline; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .theme-when-light { display: inline; }
+  :root:not([data-theme]) .theme-when-dark { display: none; }
+}
+:root[data-theme="light"] .theme-when-light { display: inline; }
+:root[data-theme="light"] .theme-when-dark { display: none; }
 
 /* Main */
 .main { flex: 1; min-width: 0; padding: 26px 32px 60px; max-width: 1200px; }
@@ -104,7 +252,7 @@ label.field .lbl { display: block; font-size: 12px; color: var(--muted); margin-
   padding: 9px 15px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--surface-2); color: var(--text); cursor: pointer; font-weight: 600; font-size: 13px;
 }
-.btn:hover { border-color: #37455c; }
+.btn:hover { border-color: var(--border-strong); }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .btn.primary:hover { background: var(--primary-hover); }
 .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
@@ -118,8 +266,8 @@ th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--bo
 th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; background: var(--surface); }
 tbody tr:hover { background: var(--surface-2); cursor: pointer; }
 tbody tr:last-child td { border-bottom: none; }
-tbody tr.row-selected { background: rgba(239,68,68,.10); }
-tbody tr.row-selected:hover { background: rgba(239,68,68,.16); }
+tbody tr.row-selected { background: var(--row-selected); }
+tbody tr.row-selected:hover { background: var(--row-selected-hover); }
 input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; }
 
 /* Filter bar */
@@ -135,25 +283,33 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary)
 
 /* Badges */
 .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: capitalize; }
-.badge.webflow { background: rgba(67,83,255,.18); color: #8b97ff; }
-.badge.framer { background: rgba(168,85,247,.18); color: #cd9cf7; }
-.badge.webapp { background: rgba(6,182,212,.18); color: #5fd4e6; }
+.badge.webflow { background: var(--tint-webflow); color: var(--on-webflow); }
+.badge.framer { background: var(--tint-purple); color: var(--on-purple); }
+.badge.webapp { background: var(--tint-cyan); color: var(--on-cyan); }
 .badge.muted { background: var(--surface-2); color: var(--muted); }
-.badge.ok { background: rgba(34,197,94,.18); color: #6ee7a0; }
-.badge.internal { background: rgba(245,158,11,.16); color: #fbbf24; }
+.badge.ok { background: var(--tint-green); color: var(--on-green); }
+.badge.internal { background: var(--tint-amber); color: var(--on-amber); }
 
 /* Plan tier badges */
 .badge.plan-free { background: var(--surface-2); color: var(--muted); }
-.badge.plan-basic { background: rgba(59,130,246,.18); color: #93b4fc; }
-.badge.plan-essential { background: rgba(234,179,8,.16); color: #f5d675; }
-.badge.plan-growth { background: rgba(34,197,94,.18); color: #6ee7a0; }
+.badge.plan-basic { background: var(--tint-blue); color: var(--on-blue); }
+.badge.plan-essential { background: var(--tint-amber); color: var(--on-amber); }
+.badge.plan-growth { background: var(--tint-green); color: var(--on-green); }
 
 /* Subscription status badges */
-.badge.st-active { background: rgba(34,197,94,.18); color: #6ee7a0; }
-.badge.st-trialing { background: rgba(59,130,246,.2); color: #93b4fc; }
-.badge.st-canceled { background: rgba(239,68,68,.16); color: #fca5a5; }
-.badge.st-pending { background: rgba(234,179,8,.16); color: #f5d675; }
-.badge.st-past_due { background: rgba(239,68,68,.16); color: #fca5a5; }
+.badge.st-active { background: var(--tint-green); color: var(--on-green); }
+.badge.st-trialing { background: var(--tint-blue); color: var(--on-blue); }
+.badge.st-canceled { background: var(--tint-red); color: var(--on-red); }
+.badge.st-pending { background: var(--tint-amber); color: var(--on-amber); }
+.badge.st-past_due { background: var(--tint-red); color: var(--on-red); }
+
+/* Regulation badges. `text-transform: capitalize` on .badge would render these
+   as "Gdpr", so these opt out and carry their own casing. */
+.badge.reg-gdpr, .badge.reg-ccpa, .badge.reg-both, .badge.reg-iab { text-transform: none; }
+.badge.reg-gdpr { background: var(--tint-blue); color: var(--on-blue); }
+.badge.reg-ccpa { background: var(--tint-purple); color: var(--on-purple); }
+.badge.reg-both { background: var(--tint-green); color: var(--on-green); }
+.badge.reg-iab  { background: var(--tint-amber); color: var(--on-amber); }
 
 .chip-row { display: flex; gap: 5px; flex-wrap: wrap; }
 
@@ -170,12 +326,12 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary)
 .kv .k { color: var(--muted); }
 
 .notice { padding: 11px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
-.notice.err { background: rgba(239,68,68,.12); color: #fca5a5; border: 1px solid rgba(239,68,68,.3); }
-.notice.ok { background: rgba(34,197,94,.12); color: #86efac; border: 1px solid rgba(34,197,94,.3); }
-.notice.warn { background: rgba(234,179,8,.1); color: #fde68a; border: 1px solid rgba(234,179,8,.3); }
+.notice.err { background: var(--notice-err-bg); color: var(--notice-err-fg); border: 1px solid var(--notice-err-bd); }
+.notice.ok { background: var(--notice-ok-bg); color: var(--notice-ok-fg); border: 1px solid var(--notice-ok-bd); }
+.notice.warn { background: var(--notice-warn-bg); color: var(--notice-warn-fg); border: 1px solid var(--notice-warn-bd); }
 
 /* Modal */
-.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
+.overlay { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
 .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px; width: 100%; max-width: 560px; }
 .modal h3 { margin: 0 0 8px; }
 
@@ -195,6 +351,15 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary)
 .login-card { width: 100%; max-width: 380px; }
 .login-card .brand { justify-content: center; padding-bottom: 22px; }
 
-.spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; animation: spin .6s linear infinite; }
+.spinner {
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid var(--spinner-track); border-top-color: var(--spinner-head);
+  animation: spin .6s linear infinite;
+}
+/* Inside a filled button the surface is always dark-on-colour in both themes,
+   so the spinner has to stay white regardless of the active palette. */
+.btn.primary .spinner, .btn.danger .spinner {
+  border-color: rgba(255,255,255,.35); border-top-color: #fff;
+}
 @keyframes spin { to { transform: rotate(360deg); } }
 .loading-block { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: 40px 0; justify-content: center; }

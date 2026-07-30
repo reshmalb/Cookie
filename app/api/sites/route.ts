@@ -1,8 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAdmin } from "@/lib/auth";
+import { isAdmin, isAuthed } from "@/lib/auth";
 import { workerFetch } from "@/lib/worker";
 
 export const runtime = "edge";
+
+// GET /api/sites → site-level list with the owning user. Read-only, so viewers
+// may call it; the DELETE below stays admin-only.
+export async function GET(req: NextRequest) {
+  if (!(await isAuthed())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const { searchParams } = req.nextUrl;
+  const r = await workerFetch("/api/admin/dashboard/sites", {
+    query: {
+      search: searchParams.get("search")?.trim() || undefined,
+      platform: searchParams.get("platform") || undefined,
+      banner: searchParams.get("banner") || undefined,
+      regulation: searchParams.get("regulation") || undefined,
+      year: searchParams.get("year") || undefined,
+      month: searchParams.get("month") || undefined,
+      audience: searchParams.get("audience") || undefined,
+    },
+  });
+  return NextResponse.json(r.data, { status: r.status });
+}
 
 // DELETE /api/sites?ids=id1,id2  → deletes the named sites + their child rows.
 export async function DELETE(req: NextRequest) {

@@ -11,9 +11,17 @@ const SESSION_COOKIE = "cb_admin_session";
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  // Public surfaces: signing in, and the emailed-link flows (invitation and
+  // password reset), which by definition are reached without a session. Their
+  // credential is the single-use token in the URL, checked by the worker.
   const isPublic =
     pathname === "/login" ||
     pathname === "/api/login" ||
+    pathname === "/forgot" ||
+    pathname === "/api/forgot" ||
+    pathname === "/accept-invite" ||
+    pathname === "/reset-password" ||
+    pathname === "/api/account-setup" ||
     pathname.startsWith("/_next") ||
     pathname === "/favicon.ico";
 

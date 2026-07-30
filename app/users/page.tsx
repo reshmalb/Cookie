@@ -4,6 +4,10 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
 import { useRole } from "@/components/useRole";
+import Pager, { usePaged } from "@/components/Pager";
+import { useCachedFetch, invalidateCache } from "@/components/useCachedFetch";
+import SiteLink from "@/components/SiteLink";
+import RegulationBadge from "@/components/RegulationBadge";
 
 type Platform = "all" | "webflow" | "framer" | "webapp";
 
@@ -29,6 +33,7 @@ interface SiteRow {
   verified: number;
   isLegacy: number;
   createdAt: string | null;
+  regulation: string;
 }
 interface Sub {
   id: string;
@@ -48,6 +53,7 @@ interface Org {
 interface Detail {
   id: string;
   email: string;
+  billingEmail: string | null;
   name: string | null;
   createdAt: string | null;
   orgCount: number;
@@ -201,6 +207,12 @@ function UserAccordion({ id }: { id: string }) {
       <div className="kv">
         <div className="k">User ID</div>
         <div className="mono">{detail.id}</div>
+        <div className="k">Billing email</div>
+        <div>
+          {detail.billingEmail
+            ? detail.billingEmail
+            : <span className="muted">not set — invoices go to the account email</span>}
+        </div>
         <div className="k">Name</div>
         <div>{detail.name || <span className="muted">—</span>}</div>
         <div className="k">Created</div>
@@ -252,6 +264,7 @@ function UserAccordion({ id }: { id: string }) {
                       <th>Domain</th>
                       <th>Name</th>
                       <th>Platform</th>
+                      <th>Regulation</th>
                       <th>Verified</th>
                       <th>Created</th>
                     </tr>
@@ -259,12 +272,13 @@ function UserAccordion({ id }: { id: string }) {
                   <tbody>
                     {org.sites.map((s) => (
                       <tr key={s.id} style={{ cursor: "default" }}>
-                        <td className="mono">{s.domain || "—"}</td>
+                        <td className="mono"><SiteLink domain={s.domain} /></td>
                         <td>{s.name || <span className="muted">—</span>}</td>
                         <td>
                           <span className={`badge ${s.platform}`}>{s.platform}</span>
                           {s.isLegacy ? <span className="badge internal" style={{ marginLeft: 6 }}>legacy</span> : null}
                         </td>
+                        <td><RegulationBadge regulation={s.regulation} /></td>
                         <td>
                           <span className={`badge ${s.verified ? "ok" : "muted"}`}>
                             {s.verified ? "verified" : "not verified"}
@@ -316,10 +330,13 @@ function UsersInner() {
   const billing = params.get("billing") || "all";
   const [search, setSearch] = useState(params.get("search") || "");
 
-  const [users, setUsers] = useState<UserRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { data, error: loadError, loading, refreshing, refresh } =
+    useCachedFetch<{ users?: UserRow[] }>("/api/users?" + params.toString());
+  const users = data?.users ?? [];
+
+  const [deleteError, setDeleteError] = useState("");
   const [notice, setNotice] = useState("");
+  const error = deleteError || loadError;
 
   // accordion + selection
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -327,6 +344,7 @@ function UsersInner() {
   const [showBulkDelete, setShowBulkDelete] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const paged = usePaged(users);
 
   function toggleExpanded(id: string) {
     setExpanded((prev) => {
@@ -346,42 +364,41 @@ function UsersInner() {
     });
   }
 
+  /**
+   * Select-all covers the CURRENT PAGE only, not the whole filtered result set.
+   * This drives a permanent cascade delete, so the checkbox must never select
+   * rows you cannot see. Selections still accumulate across pages, and the
+   * confirm modal always lists exactly what will be deleted.
+   */
   function toggleSelectAll(checked: boolean) {
-    setSelected(checked ? new Set(users.map((u) => u.id)) : new Set());
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of pageIds) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
   }
 
   const selectedUsers = users.filter((u) => selected.has(u.id));
+  const pageIds = paged.slice.map((u) => u.id);
+  const pageSelected = pageIds.filter((id) => selected.has(id)).length;
 
   // Build year options: 2023 → current year.
   const currentYear = new Date().getFullYear();
   const years: string[] = [];
   for (let y = currentYear; y >= 2023; y--) years.push(String(y));
 
-  const load = useCallback(async (qs: URLSearchParams) => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch("/api/users?" + qs.toString());
-      const j = (await res.json()) as { users?: UserRow[]; error?: string };
-      if (!res.ok) throw new Error(j.error || "Failed to load");
-      setUsers(j.users || []);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    load(new URLSearchParams(params.toString()));
     // A new result set invalidates any selection/expansion from the previous one.
     setSelected(new Set());
     setExpanded(new Set());
-  }, [params, load]);
+  }, [params]);
 
   async function doBulkDelete() {
     setDeleting(true);
-    setError("");
+    setDeleteError("");
     setNotice("");
     try {
       const ids = selectedUsers.map((u) => u.id).join(",");
@@ -404,9 +421,13 @@ function UsersInner() {
       setExpanded(new Set());
       setShowBulkDelete(false);
       setConfirmText("");
-      load(new URLSearchParams(params.toString()));
+      // Users are gone from the backend, so every cached /api/users response —
+      // and every cached site list, since their sites went too — is now wrong.
+      invalidateCache("/api/users");
+      invalidateCache("/api/sites");
+      refresh();
     } catch (e: any) {
-      setError(e.message);
+      setDeleteError(e.message);
     } finally {
       setDeleting(false);
     }
@@ -500,9 +521,17 @@ function UsersInner() {
         {activeFilterCount > 0 && (
           <button className="btn" onClick={clearAll}>Clear ({activeFilterCount})</button>
         )}
+        <button className="btn" onClick={refresh} disabled={refreshing || loading}>
+          {refreshing ? <span className="spinner" /> : "Refresh"}
+        </button>
       </div>
 
-      {error && <div className="notice err">{error}</div>}
+      {error && (
+        <div className="notice err">
+          {error}
+          {loadError && users.length > 0 && " — showing the last data that loaded."}
+        </div>
+      )}
       {notice && <div className="notice ok">{notice}</div>}
 
       {loading ? (
@@ -511,10 +540,11 @@ function UsersInner() {
         <div className="card empty">No users match these filters.</div>
       ) : (
         <>
+          <Pager {...paged} noun="user" onPage={paged.setPage} />
+
           <div className="row-between" style={{ margin: "4px 0 10px" }}>
             <p className="muted" style={{ margin: 0 }}>
-              {users.length} user{users.length === 1 ? "" : "s"}
-              {selected.size > 0 && ` · ${selected.size} selected`}
+              {selected.size > 0 ? `${selected.size} selected` : ""}
             </p>
             {canManage && selected.size > 0 && (
               <div style={{ display: "flex", gap: 8 }}>
@@ -537,10 +567,10 @@ function UsersInner() {
                     <th style={{ width: 34 }}>
                       <input
                         type="checkbox"
-                        aria-label="Select all users"
-                        checked={selected.size > 0 && selected.size === users.length}
+                        aria-label="Select all users on this page"
+                        checked={pageSelected > 0 && pageSelected === pageIds.length}
                         ref={(el) => {
-                          if (el) el.indeterminate = selected.size > 0 && selected.size < users.length;
+                          if (el) el.indeterminate = pageSelected > 0 && pageSelected < pageIds.length;
                         }}
                         onChange={(e) => toggleSelectAll(e.target.checked)}
                       />
@@ -556,7 +586,7 @@ function UsersInner() {
                 </tr>
               </thead>
               <tbody>
-                {users.map((u) => {
+                {paged.slice.map((u) => {
                   const open = expanded.has(u.id);
                   const cols = canManage ? 9 : 8;
                   return (
@@ -618,6 +648,7 @@ function UsersInner() {
               </tbody>
             </table>
           </div>
+          <Pager {...paged} noun="user" onPage={paged.setPage} />
         </>
       )}
 
