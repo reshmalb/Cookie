@@ -1,17 +1,23 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
 import Pager, { usePaged } from "@/components/Pager";
 import { useCachedFetch } from "@/components/useCachedFetch";
 import SiteLink from "@/components/SiteLink";
 import RegulationBadge from "@/components/RegulationBadge";
+import MultiSelect from "@/components/MultiSelect";
+import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
+import DateRange from "@/components/DateRange";
 
 interface SiteRow {
   id: string;
   name: string | null;
   domain: string;
+  /** Tier of the subscription currently governing this site; "free" when none. */
+  plan: string;
+  planStatus: string | null;
   platform: string;
   rawPlatform: string | null;
   verified: number;
@@ -68,15 +74,32 @@ const REGULATION_OPTIONS = [
   { v: "iab", label: "IAB TCF" },
 ];
 
-const AUDIENCE_OPTIONS = [
-  { v: "all", label: "Everyone" },
-  { v: "external", label: "Exclude internal / test" },
-  { v: "internal", label: "Only internal / test" },
+/**
+ * The tier of the subscription governing each site. Multi-select, so "Essential
+ * + Growth" is one list. Nothing ticked means every plan.
+ */
+const PLAN_OPTIONS = [
+  { v: "free", label: "Free" },
+  { v: "basic", label: "Basic" },
+  { v: "essential", label: "Essential" },
+  { v: "growth", label: "Growth" },
 ];
 
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
+/**
+ * Site.isLegacy — carried over from the old Webflow/Framer system rather than
+ * registered in the current app. Separate from the audience filter, which is
+ * about our own internal / test accounts.
+ */
+const LEGACY_OPTIONS = [
+  { v: "all", label: "All customers" },
+  { v: "legacy", label: "Legacy customers" },
+  { v: "new", label: "New customers" },
+];
+
+const AUDIENCE_OPTIONS = [
+  { v: "all", label: "All accounts" },
+  { v: "external", label: "Real customers only" },
+  { v: "internal", label: "Internal / test only" },
 ];
 
 function fmtDate(s: string | null) {
@@ -89,8 +112,8 @@ function fmtDate(s: string | null) {
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="card">
-      <div className="muted" style={{ fontSize: 12 }}>{label}</div>
-      <div style={{ fontSize: 26, fontWeight: 600, marginTop: 4 }}>{value.toLocaleString()}</div>
+      <div className="stat-label">{label}</div>
+      <div className="stat-value">{value.toLocaleString()}</div>
     </div>
   );
 }
@@ -102,8 +125,11 @@ function SitesInner() {
   const platform = params.get("platform") || "all";
   const banner = params.get("banner") || "all";
   const regulation = params.get("regulation") || "all";
-  const year = params.get("year") || "";
-  const month = params.get("month") || "";
+  const plans = (params.get("plan") || "").split(",").filter(Boolean);
+  const legacy = params.get("legacy") || "all";
+  // Registration-date window. Empty means all time, which is the default.
+  const from = params.get("from") || "";
+  const to = params.get("to") || "";
   const audience = params.get("audience") || "all";
   const [search, setSearch] = useState(params.get("search") || "");
 
@@ -116,6 +142,21 @@ function SitesInner() {
   const stats = data?.stats ?? null;
   const paged = usePaged(sites);
 
+  // Built from the loaded rows, so suggesting costs no extra request. There is no
+  // per-site page, so picking one runs the search narrowed to that exact domain.
+  const suggestions: Suggestion[] = useMemo(
+    () =>
+      sites.map((s) => ({
+        id: s.id,
+        primary: s.domain,
+        secondary: s.orgName || s.ownerEmail || undefined,
+        badge: s.plan,
+        badgeClass: `badge plan-${s.plan}`,
+        haystack: [s.domain, s.name, s.orgName, s.ownerEmail, s.id],
+      })),
+    [sites]
+  );
+
   function setParam(key: string, value: string) {
     const qs = new URLSearchParams(params.toString());
     if (!value || value === "all") qs.delete(key);
@@ -123,13 +164,18 @@ function SitesInner() {
     router.push("/sites?" + qs.toString());
   }
 
-  const yearOptions = Array.from(
-    new Set([...(stats?.years ?? []), ...(year ? [year] : [])])
-  ).sort((a, b) => b.localeCompare(a));
+  /** Both dates move in one navigation, so no fetch sees a half-applied range. */
+  function setRange(nextFrom: string, nextTo: string) {
+    const qs = new URLSearchParams(params.toString());
+    if (nextFrom) qs.set("from", nextFrom); else qs.delete("from");
+    if (nextTo) qs.set("to", nextTo); else qs.delete("to");
+    router.push("/sites?" + qs.toString());
+  }
 
   const activeFilters =
     (platform !== "all" ? 1 : 0) + (banner !== "all" ? 1 : 0) + (audience !== "all" ? 1 : 0) +
-    (regulation !== "all" ? 1 : 0) + (year ? 1 : 0) + (month ? 1 : 0) +
+    (regulation !== "all" ? 1 : 0) + (plans.length ? 1 : 0) + (legacy !== "all" ? 1 : 0) +
+    (from || to ? 1 : 0) +
     (params.get("search") ? 1 : 0);
 
   return (
@@ -142,13 +188,16 @@ function SitesInner() {
       </div>
 
       {stats && (
-        <div className="grid cols-2" style={{ marginBottom: 16 }}>
+        <div className="stat-strip">
           <Stat label="Total sites" value={stats.totalSites} />
           <Stat label="Banner live (verified)" value={stats.bannerLive} />
           <Stat label="Banner configured" value={stats.bannerConfigured} />
           <Stat label="Configured but not live" value={Math.max(stats.bannerConfigured - stats.bannerLive, 0)} />
         </div>
       )}
+
+      {/* Registered-between range, above the rest of the filters. */}
+      <DateRange from={from} to={to} onChange={setRange} allowClear label="Registered" />
 
       <div className="filter-bar">
         <select className="select" value={banner} onChange={(e) => setParam("banner", e.target.value)}>
@@ -160,13 +209,15 @@ function SitesInner() {
         <select className="select" value={platform} onChange={(e) => setParam("platform", e.target.value)}>
           {PLATFORM_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
-        <select className="select" value={year} onChange={(e) => setParam("year", e.target.value)}>
-          <option value="">All years</option>
-          {yearOptions.map((y) => <option key={y} value={y}>{y}</option>)}
-        </select>
-        <select className="select" value={month} onChange={(e) => setParam("month", e.target.value)}>
-          <option value="">All months</option>
-          {MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
+        <MultiSelect
+          options={PLAN_OPTIONS}
+          value={plans}
+          onChange={(next) => setParam("plan", next.join(","))}
+          allLabel="All plans"
+          noun="plans"
+        />
+        <select className="select" value={legacy} onChange={(e) => setParam("legacy", e.target.value)}>
+          {LEGACY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
         <select className="select" value={audience} onChange={(e) => setParam("audience", e.target.value)}>
           {AUDIENCE_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
@@ -176,11 +227,13 @@ function SitesInner() {
           onSubmit={(e) => { e.preventDefault(); setParam("search", search); }}
           style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}
         >
-          <input
-            className="input"
-            placeholder="Search domain, site, org or owner email…"
+          <SearchSuggest
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
+            onSubmit={() => setParam("search", search)}
+            onPick={(s) => { setSearch(s.primary); setParam("search", s.primary); }}
+            items={suggestions}
+            placeholder="Search domain, site, org or owner email…"
           />
           <button className="btn" type="submit">Search</button>
         </form>
@@ -217,6 +270,7 @@ function SitesInner() {
                   <th>Domain</th>
                   <th>Name</th>
                   <th>Owner</th>
+                  <th>Current plan</th>
                   <th>Platform</th>
                   <th>Regulation</th>
                   <th>Banner</th>
@@ -244,6 +298,16 @@ function SitesInner() {
                       ) : (
                         <span className="badge muted">no owner</span>
                       )}
+                    </td>
+                    <td>
+                      <span className={`badge plan-${s.plan}`}>{s.plan}</span>
+                      {/* Status only earns a second badge when it isn't a plain
+                          paid-and-running subscription. */}
+                      {s.planStatus && s.planStatus !== "active" && s.plan !== "free" ? (
+                        <span className={`badge st-${s.planStatus}`} style={{ marginLeft: 6 }}>
+                          {s.planStatus === "canceled" ? "cancelled" : s.planStatus}
+                        </span>
+                      ) : null}
                     </td>
                     <td>
                       <span className={`badge ${s.platform}`}>{s.rawPlatform || s.platform}</span>
@@ -298,6 +362,13 @@ function SitesInner() {
             only in region mode. <b>GDPR + CCPA</b> means one configuration where the CDN serves GDPR to
             EU visitors and CCPA to US visitors. <b>IAB TCF</b> replaces the standard banner and skips
             region routing entirely.
+          </li>
+          <li>
+            <b>Current plan</b> is the tier of the subscription governing this site: one pinned to
+            it by <span className="mono">Subscription.siteId</span> wins, otherwise its
+            organization&apos;s, preferring a live subscription over a cancelled one. A site with no
+            subscription at all shows as <b>free</b>. The second badge appears only when the status
+            is something other than active — trialing, past due or cancelled.
           </li>
           <li>Owner is the organization&apos;s owner. A site whose organization has no owner shows as <b>no owner</b>.</li>
         </ul>

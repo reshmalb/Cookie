@@ -14,10 +14,10 @@ export async function GET(req: NextRequest) {
   const r = await workerFetch("/api/admin/dashboard/scans", {
     query: {
       search: searchParams.get("search")?.trim() || undefined,
-      days: searchParams.get("days") || undefined,
-      year: searchParams.get("year") || undefined,
-      month: searchParams.get("month") || undefined,
+      from: searchParams.get("from") || undefined,
+      to: searchParams.get("to") || undefined,
       claimed: searchParams.get("claimed") || undefined,
+      env: searchParams.get("env") || undefined,
       limit: searchParams.get("limit") || undefined,
     },
   });

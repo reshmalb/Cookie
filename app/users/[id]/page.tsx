@@ -9,13 +9,20 @@ import Shell from "@/components/Shell";
 import { useRole } from "@/components/useRole";
 import SiteLink from "@/components/SiteLink";
 import RegulationBadge from "@/components/RegulationBadge";
+import SiteEditModal from "@/components/SiteEditModal";
+import SubscriptionEditModal from "@/components/SubscriptionEditModal";
 
 interface SiteRow {
-  id: string; name: string; domain: string; platform: string; rawPlatform: string | null;
+  id: string; name: string; domain: string; customDomain: string | null; stagingUrl: string | null;
+  platform: string; rawPlatform: string | null;
   verified: number; isLegacy: number; legacySource: string | null; createdAt: string | null;
   bannerType: string | null; regionMode: string | null; regulation: string;
 }
-interface Sub { id: string; stripeSubscriptionId: string | null; planType: string; interval: string; status: string; currentPeriodEnd: string | null; amountCents: number | null; licenseKey: string | null; }
+interface Sub {
+  id: string; stripeSubscriptionId: string | null; planId: string | null; planType: string;
+  interval: string; status: string; currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: number | null; amountCents: number | null; licenseKey: string | null;
+}
 interface Org { id: string; name: string; createdAt: string | null; sites: SiteRow[]; subscriptions: Sub[]; }
 /** A cookie-checker scan this user claimed by verifying their email. */
 interface Scan {
@@ -24,7 +31,7 @@ interface Scan {
   emailedAt: string | null; grade: string | null; totalCookies: number | null;
 }
 interface Detail {
-  id: string; email: string; billingEmail: string | null; name: string | null;
+  id: string; email: string; billingEmail: string | null; name: string | null; isLegacy: number;
   scans: Scan[];
   createdAt: string | null; updatedAt: string | null;
   orgCount: number; siteCount: number; platforms: string[];
@@ -54,7 +61,15 @@ export default function UserDetailPage() {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [billingEmail, setBillingEmail] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // per-row edit state for the organizations and sites below the profile
+  const [editingOrg, setEditingOrg] = useState<string | null>(null);
+  const [orgName, setOrgName] = useState("");
+  const [savingOrg, setSavingOrg] = useState(false);
+  const [editingSite, setEditingSite] = useState<SiteRow | null>(null);
+  const [editingSub, setEditingSub] = useState<Sub | null>(null);
 
   // delete-user state
   const [showDelete, setShowDelete] = useState(false);
@@ -75,6 +90,7 @@ export default function UserDetailPage() {
       setDetail(j);
       setName(j.name || "");
       setEmail(j.email);
+      setBillingEmail(j.billingEmail || "");
     } catch (e: any) {
       setError(e.message);
     }
@@ -90,17 +106,48 @@ export default function UserDetailPage() {
       const res = await fetch(`/api/users/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email }),
+        body: JSON.stringify({ name, email, billingEmail }),
       });
-      const j = (await res.json()) as { user?: Detail; error?: string };
+      const j = (await res.json()) as {
+        user?: Detail; error?: string; cascade?: Record<string, number>;
+      };
       if (!res.ok) throw new Error(j.error || "Save failed");
       setDetail(j.user!);
+      setBillingEmail(j.user?.billingEmail || "");
       setEditing(false);
-      setNotice("User updated.");
+      // Spell out the follow-on rows a rename touched rather than just "saved".
+      const cascade = Object.entries(j.cascade || {});
+      setNotice(
+        cascade.length
+          ? `User updated. Also updated: ${cascade.map(([k, n]) => `${k} (${n})`).join(", ")}.`
+          : "User updated."
+      );
     } catch (e: any) {
       setError(e.message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveOrg(orgId: string) {
+    setSavingOrg(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch(`/api/orgs/${orgId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: orgName }),
+      });
+      const j = (await res.json()) as { error?: string };
+      if (!res.ok || j.error) throw new Error(j.error || "Save failed");
+      setEditingOrg(null);
+      setNotice("Organization renamed.");
+      await load();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setSavingOrg(false);
     }
   }
 
@@ -186,7 +233,18 @@ export default function UserDetailPage() {
 
       <div className="page-head">
         <div>
-          <h1>{detail.name || detail.email}</h1>
+          <h1>
+            {detail.name || detail.email}
+            {detail.isLegacy ? (
+              <span
+                className="badge internal"
+                style={{ marginLeft: 10, verticalAlign: "middle" }}
+                title="Migrated off the old Webflow/Framer system — plan edits here are permanent"
+              >
+                legacy
+              </span>
+            ) : null}
+          </h1>
           <p className="mono">{detail.id}</p>
         </div>
         {canManage && (
@@ -212,11 +270,38 @@ export default function UserDetailPage() {
               <span className="lbl">Email</span>
               <input className="input" value={email} onChange={(e) => setEmail(e.target.value)} />
             </label>
+            <label className="field">
+              <span className="lbl">Billing email — leave empty to bill the account email</span>
+              <input
+                className="input"
+                value={billingEmail}
+                placeholder={email}
+                onChange={(e) => setBillingEmail(e.target.value)}
+              />
+            </label>
+            {email.trim().toLowerCase() !== detail.email.toLowerCase() && (
+              <div className="notice warn">
+                Changing the account email revokes any pending login code and cancels an
+                in-flight ownership transfer, and moves the billing email on this account and
+                its sites wherever it mirrored the old address. It does <b>not</b> touch
+                Stripe — update the customer there separately.
+              </div>
+            )}
             <div className="chip-row">
               <button className="btn primary" onClick={save} disabled={saving}>
                 {saving ? <span className="spinner" /> : "Save changes"}
               </button>
-              <button className="btn" onClick={() => { setEditing(false); setName(detail.name || ""); setEmail(detail.email); }}>Cancel</button>
+              <button
+                className="btn"
+                onClick={() => {
+                  setEditing(false);
+                  setName(detail.name || "");
+                  setEmail(detail.email);
+                  setBillingEmail(detail.billingEmail || "");
+                }}
+              >
+                Cancel
+              </button>
             </div>
           </>
         ) : (
@@ -260,10 +345,40 @@ export default function UserDetailPage() {
         detail.organizations.map((org) => (
           <div className="card" key={org.id} style={{ marginBottom: 14 }}>
             <div className="row-between">
-              <div>
-                <b>{org.name}</b>
-                <div className="mono muted">{org.id}</div>
-              </div>
+              {editingOrg === org.id ? (
+                <div style={{ display: "flex", gap: 8, flex: 1, minWidth: 240 }}>
+                  <input
+                    className="input"
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    aria-label="Organization name"
+                  />
+                  <button
+                    className="btn primary"
+                    onClick={() => saveOrg(org.id)}
+                    disabled={savingOrg || !orgName.trim()}
+                  >
+                    {savingOrg ? <span className="spinner" /> : "Save"}
+                  </button>
+                  <button className="btn" onClick={() => setEditingOrg(null)} disabled={savingOrg}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <b>{org.name}</b>
+                  {canManage && (
+                    <button
+                      className="btn"
+                      style={{ marginLeft: 10, padding: "3px 9px", fontSize: 12 }}
+                      onClick={() => { setEditingOrg(org.id); setOrgName(org.name || ""); }}
+                    >
+                      Rename
+                    </button>
+                  )}
+                  <div className="mono muted">{org.id}</div>
+                </div>
+              )}
               <span className="muted">{fmt(org.createdAt)}</span>
             </div>
 
@@ -283,6 +398,7 @@ export default function UserDetailPage() {
                         </th>
                       )}
                       <th>Domain</th><th>Name</th><th>Platform</th><th>Regulation</th><th>Verified</th><th>Legacy</th>
+                      {canManage && <th style={{ width: 60 }} />}
                     </tr>
                   </thead>
                   <tbody>
@@ -309,6 +425,17 @@ export default function UserDetailPage() {
                         <td><RegulationBadge regulation={s.regulation} /></td>
                         <td>{s.verified ? <span className="badge ok">yes</span> : <span className="badge muted">no</span>}</td>
                         <td>{s.isLegacy ? <span className="badge muted">{s.legacySource || "legacy"}</span> : "—"}</td>
+                        {canManage && (
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <button
+                              className="btn"
+                              style={{ padding: "3px 9px", fontSize: 12 }}
+                              onClick={() => setEditingSite(s)}
+                            >
+                              Edit
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -322,17 +449,46 @@ export default function UserDetailPage() {
                 <div className="table-wrap">
                   <table>
                     <thead>
-                      <tr><th>Plan</th><th>Interval</th><th>Status</th><th>Amount</th><th>Renews</th><th>License</th></tr>
+                      <tr>
+                        <th>Plan name</th><th>Billing type</th><th>Interval</th><th>Status</th>
+                        <th>Amount</th><th>Renews</th><th>License</th>
+                        {canManage && <th style={{ width: 60 }} />}
+                      </tr>
                     </thead>
                     <tbody>
                       {org.subscriptions.map((s) => (
                         <tr key={s.id} style={{ cursor: "default" }}>
+                          {/* planId is the tier the customer bought; planType next to
+                              it is the billing shape, which is a different axis. */}
+                          <td>
+                            {s.planId
+                              ? <span className={`badge plan-${s.planId}`}>{s.planId}</span>
+                              : <span className="badge muted">—</span>}
+                          </td>
                           <td>{s.planType}</td>
                           <td>{s.interval}</td>
-                          <td><span className={`badge ${s.status === "active" ? "ok" : "muted"}`}>{s.status}</span></td>
+                          <td>
+                            <span className={`badge st-${s.status}`}>
+                              {s.status === "canceled" ? "cancelled" : s.status}
+                            </span>
+                            {s.cancelAtPeriodEnd ? (
+                              <span className="badge internal" style={{ marginLeft: 6 }}>ends at period</span>
+                            ) : null}
+                          </td>
                           <td>{s.amountCents != null ? `$${(s.amountCents / 100).toFixed(2)}` : "—"}</td>
                           <td className="muted">{fmt(s.currentPeriodEnd)}</td>
                           <td className="mono">{s.licenseKey || "—"}</td>
+                          {canManage && (
+                            <td>
+                              <button
+                                className="btn"
+                                style={{ padding: "3px 9px", fontSize: 12 }}
+                                onClick={() => setEditingSub(s)}
+                              >
+                                Edit
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -400,6 +556,33 @@ export default function UserDetailPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {editingSite && (
+        <SiteEditModal
+          site={editingSite}
+          onClose={() => setEditingSite(null)}
+          onSaved={async (msg) => {
+            setEditingSite(null);
+            setError("");
+            setNotice(msg);
+            await load();
+          }}
+        />
+      )}
+
+      {editingSub && (
+        <SubscriptionEditModal
+          sub={editingSub}
+          isLegacy={Boolean(detail.isLegacy)}
+          onClose={() => setEditingSub(null)}
+          onSaved={async (msg) => {
+            setEditingSub(null);
+            setError("");
+            setNotice(msg);
+            await load();
+          }}
+        />
       )}
 
       {/* Delete modal */}

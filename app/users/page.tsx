@@ -8,6 +8,9 @@ import Pager, { usePaged } from "@/components/Pager";
 import { useCachedFetch, invalidateCache } from "@/components/useCachedFetch";
 import SiteLink from "@/components/SiteLink";
 import RegulationBadge from "@/components/RegulationBadge";
+import MultiSelect from "@/components/MultiSelect";
+import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
+import DateRange from "@/components/DateRange";
 
 type Platform = "all" | "webflow" | "framer" | "webapp";
 
@@ -20,7 +23,11 @@ interface UserRow {
   siteCount: number;
   platforms: ("webflow" | "framer" | "webapp")[];
   plans: string[];
+  /** Kept for the status filter, which still narrows the list server-side. */
   statuses: string[];
+  /** Distinct banner regulations across this user's sites. */
+  regulations: string[];
+  isLegacy: number;
   internal?: boolean;
 }
 
@@ -37,6 +44,8 @@ interface SiteRow {
 }
 interface Sub {
   id: string;
+  /** The tier bought (basic/essential/growth) — planType below is the billing shape. */
+  planId: string | null;
   planType: string;
   interval: string;
   status: string;
@@ -76,31 +85,41 @@ const BILLING_OPTIONS = [
   { v: "paid", label: "Paid" },
 ];
 
-/** Shown only when billing === "paid" — narrows to a single paid tier. */
+/** Shown only when billing === "paid" — narrows to one or more paid tiers. */
 const PAID_TIER_OPTIONS = [
-  { v: "all", label: "All paid plans" },
   { v: "basic", label: "Basic" },
   { v: "essential", label: "Essential" },
   { v: "growth", label: "Growth" },
 ];
 
+/**
+ * Multi-select: ticking several boxes matches a user with ANY of them, so
+ * "Trialing + Active" is one list of everyone currently earning. No "all" entry
+ * — nothing ticked already means every status.
+ */
 const STATUS_OPTIONS = [
-  { v: "all", label: "All statuses" },
   { v: "trialing", label: "Trialing" },
   { v: "active", label: "Active" },
+  { v: "past_due", label: "Past due" },
   { v: "canceled", label: "Cancelled" },
   { v: "pending", label: "Pending" },
 ];
 
 const AUDIENCE_OPTIONS = [
-  { v: "all", label: "Everyone" },
-  { v: "external", label: "Exclude internal / test" },
-  { v: "internal", label: "Only internal / test" },
+  { v: "all", label: "All accounts" },
+  { v: "external", label: "Real customers only" },
+  { v: "internal", label: "Internal / test only" },
 ];
 
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
+/**
+ * Migrated off the old Webflow/Framer system (User.isLegacy) versus signed up in
+ * the current app. A different axis from the audience filter above, which is
+ * about our own internal / test accounts.
+ */
+const LEGACY_OPTIONS = [
+  { v: "all", label: "All customers" },
+  { v: "legacy", label: "Legacy customers" },
+  { v: "new", label: "New customers" },
 ];
 
 function fmtDate(s: string | null) {
@@ -160,13 +179,17 @@ function PlanBadges({ plans }: { plans?: string[] }) {
   );
 }
 
-function StatusBadges({ statuses }: { statuses?: string[] }) {
-  if (!statuses || !statuses.length) return <span className="badge muted">—</span>;
+/**
+ * One badge per distinct regulation across the user's sites — a user with a GDPR
+ * site and an IAB site shows both. Subscription status is no longer a column; it
+ * is still filterable above, and the per-subscription badges live in the
+ * expanded row.
+ */
+function BannerTypeBadges({ regulations }: { regulations?: string[] }) {
+  if (!regulations || !regulations.length) return <span className="badge muted">—</span>;
   return (
     <span className="chip-row">
-      {statuses.map((s) => (
-        <span key={s} className={`badge st-${s}`}>{s === "canceled" ? "cancelled" : s}</span>
-      ))}
+      {regulations.map((r) => <RegulationBadge key={r} regulation={r} />)}
     </span>
   );
 }
@@ -247,7 +270,7 @@ function UserAccordion({ id }: { id: string }) {
               <div className="chip-row" style={{ marginBottom: 8 }}>
                 {org.subscriptions.map((s) => (
                   <span key={s.id} className={`badge st-${s.status}`}>
-                    {s.planType} · {s.interval} · {money(s.amountCents)}
+                    {s.planId || s.planType} · {s.interval} · {money(s.amountCents)}
                     {s.currentPeriodEnd ? ` · until ${fmtDate(s.currentPeriodEnd)}` : ""}
                   </span>
                 ))}
@@ -322,17 +345,35 @@ function UsersInner() {
   const canManage = role === "admin";
 
   const platform = (params.get("platform") as Platform) || "all";
-  const plan = params.get("plan") || "all";
-  const status = params.get("status") || "all";
-  const year = params.get("year") || "";
-  const month = params.get("month") || "";
+  // Both are comma-separated lists in the URL — e.g. ?status=trialing,active.
+  const plans = (params.get("plan") || "").split(",").filter(Boolean);
+  const statuses = (params.get("status") || "").split(",").filter(Boolean);
+  // Signup-date window. Empty means all time, which is the default.
+  const from = params.get("from") || "";
+  const to = params.get("to") || "";
   const audience = params.get("audience") || "all";
   const billing = params.get("billing") || "all";
+  const legacy = params.get("legacy") || "all";
   const [search, setSearch] = useState(params.get("search") || "");
 
   const { data, error: loadError, loading, refreshing, refresh } =
     useCachedFetch<{ users?: UserRow[] }>("/api/users?" + params.toString());
   const users = data?.users ?? [];
+
+  // Type-ahead entries built from the rows already loaded — no extra request.
+  // Picking one opens that user; the plain search still queries the backend.
+  const suggestions: Suggestion[] = React.useMemo(
+    () =>
+      users.map((u) => ({
+        id: u.id,
+        primary: u.email,
+        secondary: u.name || undefined,
+        badge: u.isLegacy ? "legacy" : undefined,
+        badgeClass: "badge internal",
+        haystack: [u.email, u.name, u.id],
+      })),
+    [users]
+  );
 
   const [deleteError, setDeleteError] = useState("");
   const [notice, setNotice] = useState("");
@@ -385,11 +426,6 @@ function UsersInner() {
   const pageIds = paged.slice.map((u) => u.id);
   const pageSelected = pageIds.filter((id) => selected.has(id)).length;
 
-  // Build year options: 2023 → current year.
-  const currentYear = new Date().getFullYear();
-  const years: string[] = [];
-  for (let y = currentYear; y >= 2023; y--) years.push(String(y));
-
   useEffect(() => {
     // A new result set invalidates any selection/expansion from the previous one.
     setSelected(new Set());
@@ -441,6 +477,14 @@ function UsersInner() {
     router.push("/users?" + qs.toString());
   }
 
+  /** Both dates move in one navigation, so no fetch sees a half-applied range. */
+  function setRange(nextFrom: string, nextTo: string) {
+    const qs = new URLSearchParams(params.toString());
+    if (nextFrom) qs.set("from", nextFrom); else qs.delete("from");
+    if (nextTo) qs.set("to", nextTo); else qs.delete("to");
+    router.push("/users?" + qs.toString());
+  }
+
   // Billing owns the tier sub-filter, so leaving "paid" has to drop `plan` too —
   // otherwise a stale tier keeps filtering a list that no longer shows it.
   function setBilling(value: string) {
@@ -464,11 +508,11 @@ function UsersInner() {
   const activeFilterCount =
     (platform !== "all" ? 1 : 0) +
     (billing !== "all" ? 1 : 0) +
-    (plan !== "all" ? 1 : 0) +
-    (status !== "all" ? 1 : 0) +
+    (plans.length ? 1 : 0) +
+    (statuses.length ? 1 : 0) +
+    (legacy !== "all" ? 1 : 0) +
     (audience !== "all" ? 1 : 0) +
-    (year ? 1 : 0) +
-    (month ? 1 : 0) +
+    (from || to ? 1 : 0) +
     (params.get("search") ? 1 : 0);
 
   return (
@@ -480,6 +524,9 @@ function UsersInner() {
         </div>
       </div>
 
+      {/* Signed-up-between range, above the rest of the filters. */}
+      <DateRange from={from} to={to} onChange={setRange} allowClear label="Signed up" />
+
       {/* Filter bar */}
       <div className="filter-bar">
         <select className="select" value={platform} onChange={(e) => setParam("platform", e.target.value)}>
@@ -489,31 +536,36 @@ function UsersInner() {
           {BILLING_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
         {billing === "paid" && (
-          <select className="select" value={plan} onChange={(e) => setParam("plan", e.target.value)}>
-            {PAID_TIER_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-          </select>
+          <MultiSelect
+            options={PAID_TIER_OPTIONS}
+            value={plans}
+            onChange={(next) => setParam("plan", next.join(","))}
+            allLabel="All paid plans"
+            noun="plans"
+          />
         )}
-        <select className="select" value={status} onChange={(e) => setParam("status", e.target.value)}>
-          {STATUS_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-        </select>
-        <select className="select" value={year} onChange={(e) => setParam("year", e.target.value)}>
-          <option value="">All years</option>
-          {years.map((y) => <option key={y} value={y}>{y}</option>)}
-        </select>
-        <select className="select" value={month} onChange={(e) => setParam("month", e.target.value)}>
-          <option value="">All months</option>
-          {MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
+        <MultiSelect
+          options={STATUS_OPTIONS}
+          value={statuses}
+          onChange={(next) => setParam("status", next.join(","))}
+          allLabel="All statuses"
+          noun="statuses"
+        />
+        <select className="select" value={legacy} onChange={(e) => setParam("legacy", e.target.value)}>
+          {LEGACY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
         <select className="select" value={audience} onChange={(e) => setParam("audience", e.target.value)}>
           {AUDIENCE_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
 
         <form onSubmit={submitSearch} style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}>
-          <input
-            className="input"
-            placeholder="Search email, name, domain or ID…"
+          <SearchSuggest
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
+            onSubmit={() => setParam("search", search)}
+            onPick={(s) => router.push(`/users/${s.id}`)}
+            items={suggestions}
+            placeholder="Search email, name, domain or ID…"
           />
           <button className="btn" type="submit">Search</button>
         </form>
@@ -580,7 +632,7 @@ function UsersInner() {
                   <th>Name</th>
                   <th>Platform</th>
                   <th>Plan</th>
-                  <th>Status</th>
+                  <th>Banner type</th>
                   <th>Sites</th>
                   <th>Created</th>
                 </tr>
@@ -627,11 +679,20 @@ function UsersInner() {
                           >
                             {u.email}
                           </a>
+                          {u.isLegacy ? (
+                            <span
+                              className="badge internal"
+                              style={{ marginLeft: 6 }}
+                              title="Migrated off the old Webflow/Framer system"
+                            >
+                              legacy
+                            </span>
+                          ) : null}
                         </td>
                         <td>{u.name || <span className="muted">—</span>}</td>
                         <td><PlatformBadges platforms={u.platforms} /></td>
                         <td><PlanBadges plans={u.plans} /></td>
-                        <td><StatusBadges statuses={u.statuses} /></td>
+                        <td><BannerTypeBadges regulations={u.regulations} /></td>
                         <td>{u.siteCount}</td>
                         <td className="muted">{fmtDate(u.createdAt)}</td>
                       </tr>

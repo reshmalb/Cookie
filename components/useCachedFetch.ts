@@ -50,10 +50,28 @@ function writeStore(url: string, value: unknown) {
   }
 }
 
+/**
+ * Mounted hooks, so a write in one component can refresh a number rendered by
+ * another.
+ *
+ * Dropping the cached entry is NOT enough on its own: each hook keeps its last
+ * response in React state, and clearing a Map cannot re-render anything. That is
+ * why marking notifications read used to leave the sidebar's unread badge showing
+ * the old count — the notifications page refreshed itself, and the badge, being a
+ * different component, sat on a stale number until the next remount.
+ */
+const listeners = new Set<{ url: string; notify: () => void }>();
+
 /** Drop cached responses whose URL contains `fragment` — call after a write. */
 export function invalidateCache(fragment: string) {
   for (const key of [...cache.keys()]) {
     if (key.includes(fragment)) cache.delete(key);
+  }
+  // Wake every mounted hook that was showing the now-dropped data, so counts
+  // elsewhere on the page refetch rather than contradicting what just happened.
+  // Iterate a copy: a notified hook may unmount and mutate the set.
+  for (const l of [...listeners]) {
+    if (l.url.includes(fragment)) l.notify();
   }
   if (typeof window === "undefined") return;
   try {
@@ -97,6 +115,22 @@ export function useCachedFetch<T>(url: string): CachedFetch<T> {
   // overwriting it.
   const latest = useRef(0);
 
+  // The URL whose data is currently on screen, so a same-URL refetch can be told
+  // apart from a navigation to a different filter.
+  const shownUrl = useRef<string | null>(null);
+
+  // Subscribe to invalidateCache() for as long as this hook is mounted. Without
+  // this a write elsewhere in the tab clears the cache but leaves this hook
+  // rendering its old response — see the note on `listeners`.
+  useEffect(() => {
+    if (!url) return;
+    const entry = { url, notify: () => setNonce((n) => n + 1) };
+    listeners.add(entry);
+    return () => {
+      listeners.delete(entry);
+    };
+  }, [url]);
+
   useEffect(() => {
     const seq = ++latest.current;
 
@@ -118,8 +152,16 @@ export function useCachedFetch<T>(url: string): CachedFetch<T> {
       }
     }
 
-    // Paint the cached value straight away on a URL change.
-    setData(hit ?? null);
+    // Paint the cached value straight away on a URL change. A same-URL refetch
+    // (refresh(), or an invalidateCache() from another component) keeps whatever
+    // is already on screen and swaps it when the new response lands — otherwise
+    // the sidebar badge would blink to zero and back on every revalidation.
+    if (shownUrl.current !== url) {
+      setData(hit ?? null);
+      shownUrl.current = url;
+    } else if (hit !== undefined) {
+      setData(hit);
+    }
     setError("");
     setInFlight(true);
 

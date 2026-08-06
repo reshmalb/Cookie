@@ -15,10 +15,11 @@ export async function GET(req: NextRequest) {
       search: searchParams.get("search")?.trim() || undefined,
       plan: searchParams.get("plan") || undefined,
       status: searchParams.get("status") || undefined,
-      year: searchParams.get("year") || undefined,
-      month: searchParams.get("month") || undefined,
+      from: searchParams.get("from") || undefined,
+      to: searchParams.get("to") || undefined,
       audience: searchParams.get("audience") || undefined,
       billing: searchParams.get("billing") || undefined,
+      legacy: searchParams.get("legacy") || undefined,
     },
   });
   return NextResponse.json(r.data, { status: r.status });

@@ -3,13 +3,21 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useRole, clearRoleCache } from "./useRole";
-import { invalidateCache } from "./useCachedFetch";
+import { invalidateCache, useCachedFetch } from "./useCachedFetch";
 import ThemeToggle from "./ThemeToggle";
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { role, username } = useRole();
+
+  // Unread alert count for the sidebar badge. limit=1 because only the stats
+  // block is used — the rows come back on the notifications page itself. Cached
+  // like every other list, so navigating between pages doesn't refetch it.
+  const { data: notif } = useCachedFetch<{ stats?: { unread: number } }>(
+    role ? "/api/notifications?status=unread&limit=1" : ""
+  );
+  const unread = notif?.stats?.unread ?? 0;
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -42,8 +50,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/sites") ? "active" : ""}`} href="/sites">
           ⬡ Banner Activated Sites
         </Link>
+        <Link className={`nav-link ${isActive("/usage") ? "active" : ""}`} href="/usage">
+          ◔ Usage &amp; limits
+        </Link>
+        <Link className={`nav-link ${isActive("/conversions") ? "active" : ""}`} href="/conversions">
+          ⇄ Plan conversions
+        </Link>
         <Link className={`nav-link ${isActive("/scans") ? "active" : ""}`} href="/scans">
           ⌕ Cookie Checker List
+        </Link>
+        <Link className={`nav-link ${isActive("/notifications") ? "active" : ""}`} href="/notifications">
+          ⚑ Notifications
+          {unread > 0 && <span className="nav-count">{unread > 99 ? "99+" : unread}</span>}
         </Link>
         {role === "admin" && (
           <Link className={`nav-link ${isActive("/activity") ? "active" : ""}`} href="/activity">

@@ -1,6 +1,6 @@
 # Cloudflare Pages config for the Admin Dashboard.
 # This app does NOT bind D1 directly — all database operations are proxied to the
-# consent-manager Worker (which owns CONSENT_WEBAPP). So no bindings are needed here.
+# backend Worker (which binds CONSENT_WEBAPP). So no bindings are needed here.
 name = "admin-consentbit"
 pages_build_output_dir = ".vercel/output/static"
 compatibility_date = "2026-03-23"
@@ -11,5 +11,10 @@ compatibility_flags = ["nodejs_compat_v2"]
 # the secret typed at login is what this app sends to the worker as X-Admin-Key.
 #
 # Optional plain vars (Pages dashboard → Settings → Environment variables):
-#   WORKER_BASE_URL      defaults to https://manager.consentbit.com
+#   WORKER_BASE_URL      the backend Worker. Set to
+#                        https://consentbit-admin-server.web-8fb.workers.dev
+#                        (the dedicated Admin-Dashboard-Server worker).
+#                        Falls back to https://manager.consentbit.com — the
+#                        consent-manager worker, which still serves the same
+#                        routes off the same D1 — when unset.
 #   SESSION_SIGNING_KEY  any long random string; hardens session-cookie signing

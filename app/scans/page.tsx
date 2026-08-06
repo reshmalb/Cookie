@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
 import Pager, { usePaged } from "@/components/Pager";
 import { useCachedFetch } from "@/components/useCachedFetch";
+import SiteLink from "@/components/SiteLink";
+import DateRange from "@/components/DateRange";
 
 interface ScanRow {
   id: string;
@@ -21,7 +23,13 @@ interface ScanRow {
   totalCookies: number | null;
   claimCount: number;
   claimedBy: string | null;
+  /** Every address that claimed this domain, newest-first is not guaranteed. */
+  claimEmails?: string[];
+  envType?: "live" | "staging" | "unknown";
+  stagingKind?: StagingKind | null;
 }
+
+type StagingKind = "webflow" | "framer" | "host" | "subdomain" | "local";
 
 interface Stats {
   totalScans: number;
@@ -29,22 +37,12 @@ interface Stats {
   scansLast7Days: number;
   totalClaims: number;
   uniqueClaimants: number;
-  /** Years that actually contain scans, newest first. */
+  stagingScans: number;
+  liveScans: number;
+  stagingByKind?: Partial<Record<StagingKind, number>>;
+  /** Still returned by the worker; the date range replaced the year dropdown. */
   years: string[];
 }
-
-const RANGE_OPTIONS = [
-  { v: "", label: "All time" },
-  { v: "1", label: "Last 24 hours" },
-  { v: "7", label: "Last 7 days" },
-  { v: "30", label: "Last 30 days" },
-  { v: "90", label: "Last 90 days" },
-];
-
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
 
 const CLAIMED_OPTIONS = [
   { v: "all", label: "All scans" },
@@ -52,17 +50,61 @@ const CLAIMED_OPTIONS = [
   { v: "anonymous", label: "Anonymous only" },
 ];
 
+/**
+ * `count` names the stat each option can show a number for, so the dropdown says
+ * how much is behind a filter before you pick it. "Other staging" is the sum of
+ * the three non-platform groups — host previews, dev subdomains, local/IP.
+ */
+const ENV_OPTIONS: Array<{
+  v: string;
+  label: string;
+  count?: (s: Stats) => number;
+}> = [
+  { v: "all", label: "Live + staging" },
+  { v: "live", label: "Live domains", count: (s) => s.liveScans },
+  { v: "staging", label: "Staging — any", count: (s) => s.stagingScans },
+  { v: "staging-webflow", label: "Staging — Webflow (.webflow.io)", count: (s) => s.stagingByKind?.webflow ?? 0 },
+  { v: "staging-framer", label: "Staging — Framer (.framer.website)", count: (s) => s.stagingByKind?.framer ?? 0 },
+  {
+    v: "staging-other",
+    label: "Staging — other / local",
+    count: (s) =>
+      (s.stagingByKind?.host ?? 0) + (s.stagingByKind?.subdomain ?? 0) + (s.stagingByKind?.local ?? 0),
+  },
+];
+
+const STAGING_LABELS: Record<StagingKind, string> = {
+  webflow: "webflow",
+  framer: "framer",
+  host: "preview",
+  subdomain: "dev URL",
+  local: "local",
+};
+
 function fmt(s: string | null) {
   if (!s) return "—";
   const d = new Date(s.replace(" ", "T") + (s.includes("Z") ? "" : "Z"));
   return isNaN(d.getTime()) ? s : d.toLocaleString();
 }
 
+function EnvBadge({ row }: { row: ScanRow }) {
+  if (row.envType === "live") return <span className="badge ok">live</span>;
+  if (row.envType !== "staging") return <span className="badge muted">—</span>;
+  // Naming the platform is the whole point — "staging" alone doesn't tell you
+  // whether it's a Webflow customer still on webflow.io or someone's localhost.
+  const kind = row.stagingKind ? STAGING_LABELS[row.stagingKind] : null;
+  return (
+    <span className="badge internal" title={row.siteUrl || undefined}>
+      {kind ? `${kind} staging` : "staging"}
+    </span>
+  );
+}
+
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="card">
-      <div className="muted" style={{ fontSize: 12 }}>{label}</div>
-      <div style={{ fontSize: 26, fontWeight: 600, marginTop: 4 }}>{value.toLocaleString()}</div>
+      <div className="stat-label">{label}</div>
+      <div className="stat-value">{value.toLocaleString()}</div>
     </div>
   );
 }
@@ -71,10 +113,13 @@ function ScansInner() {
   const router = useRouter();
   const params = useSearchParams();
 
-  const days = params.get("days") || "";
-  const year = params.get("year") || "";
-  const month = params.get("month") || "";
+  // Submission-date window. Empty means all time, which is the default. It
+  // replaces the old rolling "last N days" plus year/month trio, which described
+  // the same axis three ways and had to clear each other to stay coherent.
+  const from = params.get("from") || "";
+  const to = params.get("to") || "";
   const claimed = params.get("claimed") || "all";
+  const env = params.get("env") || "all";
   const [search, setSearch] = useState(params.get("search") || "");
 
   const { data, error, loading, refreshing, refresh } = useCachedFetch<{
@@ -93,36 +138,22 @@ function ScansInner() {
     router.push("/scans?" + qs.toString());
   }
 
-  /**
-   * A rolling range and a calendar month describe the same axis, so combining
-   * them ("last 7 days" AND "March") mostly yields a confusing empty table.
-   * Each one clears the other instead of quietly intersecting.
-   */
-  function setRange(value: string) {
+  /** Both dates move in one navigation, so no fetch sees a half-applied range. */
+  function setRange(nextFrom: string, nextTo: string) {
     const qs = new URLSearchParams(params.toString());
-    if (!value) qs.delete("days");
-    else qs.set("days", value);
-    if (value) { qs.delete("year"); qs.delete("month"); }
+    if (nextFrom) qs.set("from", nextFrom); else qs.delete("from");
+    if (nextTo) qs.set("to", nextTo); else qs.delete("to");
     router.push("/scans?" + qs.toString());
   }
-
-  function setCalendar(key: "year" | "month", value: string) {
-    const qs = new URLSearchParams(params.toString());
-    if (!value) qs.delete(key);
-    else qs.set(key, value);
-    if (value) qs.delete("days");
-    router.push("/scans?" + qs.toString());
-  }
-
-  // Offer the years that actually hold scans; keep whatever is in the URL even
-  // if it isn't one of them, so a hand-typed filter still shows its own value.
-  const yearOptions = Array.from(
-    new Set([...(stats?.years ?? []), ...(year ? [year] : [])])
-  ).sort((a, b) => b.localeCompare(a));
 
   const activeFilters =
-    (days ? 1 : 0) + (year ? 1 : 0) + (month ? 1 : 0) +
-    (claimed !== "all" ? 1 : 0) + (params.get("search") ? 1 : 0);
+    (from || to ? 1 : 0) +
+    (claimed !== "all" ? 1 : 0) + (env !== "all" ? 1 : 0) + (params.get("search") ? 1 : 0);
+
+  // The export re-runs the same query server-side with a much higher row cap, so
+  // it is a link rather than a dump of the rows already on screen — otherwise it
+  // would only ever contain the first 200 the table happens to be holding.
+  const exportHref = "/api/scans/export?" + params.toString();
 
   return (
     <>
@@ -131,31 +162,41 @@ function ScansInner() {
           <h1>Cookie checker</h1>
           <p>Every URL put through the public cookie checker, newest first.</p>
         </div>
+        <a
+          className="btn"
+          href={exportHref}
+          // download alone isn't enough: the response sets its own filename via
+          // Content-Disposition, and this keeps the click from navigating away.
+          download
+        >
+          Export CSV
+        </a>
       </div>
 
       {stats && (
-        <div className="grid cols-2" style={{ marginBottom: 16 }}>
+        <div className="stat-strip">
           <Stat label="Total scans" value={stats.totalScans} />
           <Stat label="Unique domains" value={stats.uniqueDomains} />
           <Stat label="Scans (last 7 days)" value={stats.scansLast7Days} />
           <Stat label="Claimed by a signed-up email" value={stats.uniqueClaimants} />
+          <Stat label="Live domains" value={stats.liveScans} />
+          <Stat label="Staging / preview URLs" value={stats.stagingScans} />
         </div>
       )}
 
+      {/* Submitted-between range, above the rest of the filters. */}
+      <DateRange from={from} to={to} onChange={setRange} allowClear label="Submitted" />
+
       <div className="filter-bar">
-        <select className="select" value={days} onChange={(e) => setRange(e.target.value)}>
-          {RANGE_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-        </select>
-        <select className="select" value={year} onChange={(e) => setCalendar("year", e.target.value)}>
-          <option value="">All years</option>
-          {yearOptions.map((y) => <option key={y} value={y}>{y}</option>)}
-        </select>
-        <select className="select" value={month} onChange={(e) => setCalendar("month", e.target.value)}>
-          <option value="">All months</option>
-          {MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
-        </select>
         <select className="select" value={claimed} onChange={(e) => setParam("claimed", e.target.value)}>
           {CLAIMED_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+        </select>
+        <select className="select" value={env} onChange={(e) => setParam("env", e.target.value)}>
+          {ENV_OPTIONS.map((o) => (
+            <option key={o.v} value={o.v}>
+              {stats && o.count ? `${o.label} (${o.count(stats)})` : o.label}
+            </option>
+          ))}
         </select>
         <form
           onSubmit={(e) => { e.preventDefault(); setParam("search", search); }}
@@ -163,7 +204,7 @@ function ScansInner() {
         >
           <input
             className="input"
-            placeholder="Search URL or domain…"
+            placeholder="Search URL, domain or email…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -199,6 +240,7 @@ function ScansInner() {
                 <tr>
                   <th>URL submitted</th>
                   <th>Domain</th>
+                  <th>Env</th>
                   <th>Submitted</th>
                   <th>Country</th>
                   <th>Grade</th>
@@ -213,21 +255,31 @@ function ScansInner() {
                     <td className="mono" style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis" }}>
                       {r.submittedUrl}
                     </td>
-                    <td>{r.siteUrl || <span className="badge muted">unparseable</span>}</td>
+                    {/* Kept the "unparseable" badge for rows whose submitted URL
+                        never resolved to a host — there is nothing to open. */}
+                    <td>
+                      {r.siteUrl
+                        ? <SiteLink domain={r.siteUrl} />
+                        : <span className="badge muted">unparseable</span>}
+                    </td>
+                    <td><EnvBadge row={r} /></td>
                     <td className="muted">{fmt(r.submittedAt)}</td>
                     <td>{r.country || "—"}</td>
                     <td>{r.grade ? <span className="badge ok">{r.grade}</span> : <span className="badge muted">—</span>}</td>
                     <td>{r.totalCookies ?? "—"}</td>
                     <td>
-                      {r.claimedBy ? (
-                        <>
-                          <span className="mono">{r.claimedBy}</span>
-                          {r.claimCount > 1 && (
-                            <span className="badge muted" style={{ marginLeft: 6 }}>
-                              +{r.claimCount - 1}
-                            </span>
-                          )}
-                        </>
+                      {/* Every claimer is listed, not just the latest — with more
+                          than one, "+2" told you a number you then couldn't see. */}
+                      {r.claimEmails?.length ? (
+                        <div style={{ display: "grid", gap: 2 }}>
+                          {r.claimEmails.map((address) => (
+                            <a key={address} className="mono" href={`mailto:${address}`}>
+                              {address}
+                            </a>
+                          ))}
+                        </div>
+                      ) : r.claimedBy ? (
+                        <span className="mono">{r.claimedBy}</span>
                       ) : (
                         <span className="muted">anonymous</span>
                       )}
@@ -252,7 +304,20 @@ function ScansInner() {
           <li>
             <b>Claimed by</b> is filled in only when someone signs up or logs in straight from a scan,
             which is the one moment the email can be tied to the URL. Scans run before that flow, or by
-            people who never signed up, stay anonymous — and cannot be attributed retroactively.
+            people who never signed up, stay anonymous — and cannot be attributed retroactively. If this
+            column is empty for every row, the sign-up hand-off is not wired into the public checker page.
+          </li>
+          <li>
+            <b>Env</b> is a guess from the hostname, not something the visitor told us. Platform preview
+            domains (<span className="mono">.webflow.io</span>, <span className="mono">.framer.website</span>,{" "}
+            <span className="mono">.vercel.app</span>, <span className="mono">.pages.dev</span>, …),
+            conventional prefixes (<span className="mono">staging.</span>, <span className="mono">dev.</span>,{" "}
+            <span className="mono">test.</span>, …), and local/IP hosts read as <b>staging</b>. Anything
+            unrecognised reads as <b>live</b>, so a real customer domain is never hidden by the filter.
+          </li>
+          <li>
+            <b>Export CSV</b> downloads the rows matching the filters currently applied — not just the
+            page on screen — up to 10,000 rows.
           </li>
           <li>
             <b>Grade</b> and <b>Cookies</b> come from the latest report for that <i>domain</i>, not from

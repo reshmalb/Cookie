@@ -17,8 +17,10 @@ export async function GET(req: NextRequest) {
       platform: searchParams.get("platform") || undefined,
       banner: searchParams.get("banner") || undefined,
       regulation: searchParams.get("regulation") || undefined,
-      year: searchParams.get("year") || undefined,
-      month: searchParams.get("month") || undefined,
+      plan: searchParams.get("plan") || undefined,
+      legacy: searchParams.get("legacy") || undefined,
+      from: searchParams.get("from") || undefined,
+      to: searchParams.get("to") || undefined,
       audience: searchParams.get("audience") || undefined,
     },
   });
