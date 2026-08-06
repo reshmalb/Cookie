@@ -1,5 +1,6 @@
 /**
- * Server-side client for the consent-manager Worker admin-dashboard API.
+ * Server-side client for the Admin Dashboard backend Worker
+ * (../../Admin-Dashboard-Server — deployed as `consentbit-admin-server`).
  *
  * All DB operations go through the Worker (which owns the CONSENT_WEBAPP D1 binding).
  * These helpers run exclusively in Next.js route handlers (server-to-server), so
@@ -11,14 +12,27 @@
  * cookie. The Worker re-checks them (and the role they grant) on every call.
  *
  * Env (both optional):
- *   WORKER_BASE_URL   e.g. https://manager.consentbit.com  (default; no trailing slash)
+ *   WORKER_BASE_URL   backend origin, no trailing slash. Defaults to
+ *                     DEFAULT_WORKER_BASE_URL below.
  *   WORKER_ADMIN_KEY  legacy fallback — the Worker's ADMIN_SECRET. Only used for
  *                     calls made outside a session; unset in normal deployments.
  */
 import { getSessionCredentials } from "./auth";
 
+/**
+ * The Admin Dashboard backend.
+ *
+ * This MUST NOT point at manager.consentbit.com any more. The admin routes moved
+ * out of the consent-manager worker into their own (../Admin-Dashboard-Server),
+ * and consent-manager was redeployed without them — so that host now 404s every
+ * path here. A 404 is reported to the user as "Incorrect username or key" (see
+ * the status mapping in app/api/login/route.ts), which makes the failure look
+ * like a bad password rather than a misconfigured backend.
+ */
+const DEFAULT_WORKER_BASE_URL = "https://consentbit-admin-server.web-8fb.workers.dev";
+
 function baseUrl(): string {
-  const raw = process.env.WORKER_BASE_URL || "https://manager.consentbit.com";
+  const raw = process.env.WORKER_BASE_URL || DEFAULT_WORKER_BASE_URL;
   return raw.replace(/\/+$/, "");
 }
 
