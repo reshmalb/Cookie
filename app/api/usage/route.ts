@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
       legacy: searchParams.get("legacy") || undefined,
       audience: searchParams.get("audience") || undefined,
       state: searchParams.get("state") || undefined,
+      env: searchParams.get("env") || undefined,
       from: searchParams.get("from") || undefined,
       to: searchParams.get("to") || undefined,
     },

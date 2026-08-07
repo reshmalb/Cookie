@@ -436,6 +436,8 @@ export default function AccessPage() {
         </>
       )}
 
+      {/* Explainer hidden — kept here so the wording is not lost if it is wanted back. */}
+      {/*
       <div className="section-title">How it works</div>
       <div className="card">
         <ul className="muted" style={{ lineHeight: 1.9, paddingLeft: 20, margin: 0 }}>
@@ -451,6 +453,7 @@ export default function AccessPage() {
           <li>Changing your key keeps you signed in here; other sessions using the old key stop working immediately.</li>
         </ul>
       </div>
+      */}
     </Shell>
   );
 }

@@ -11,6 +11,7 @@ import RegulationBadge from "@/components/RegulationBadge";
 import MultiSelect from "@/components/MultiSelect";
 import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
 import DateRange from "@/components/DateRange";
+import EnvFilter from "@/components/EnvFilter";
 
 type Platform = "all" | "webflow" | "framer" | "webapp";
 
@@ -354,6 +355,7 @@ function UsersInner() {
   const audience = params.get("audience") || "all";
   const billing = params.get("billing") || "all";
   const legacy = params.get("legacy") || "all";
+  const env = params.get("env") || "all";
   const [search, setSearch] = useState(params.get("search") || "");
 
   const { data, error: loadError, loading, refreshing, refresh } =
@@ -513,7 +515,7 @@ function UsersInner() {
     (legacy !== "all" ? 1 : 0) +
     (audience !== "all" ? 1 : 0) +
     (from || to ? 1 : 0) +
-    (params.get("search") ? 1 : 0);
+    (env !== "all" ? 1 : 0) + (params.get("search") ? 1 : 0);
 
   return (
     <>
@@ -551,6 +553,7 @@ function UsersInner() {
           allLabel="All statuses"
           noun="statuses"
         />
+        <EnvFilter value={env} onChange={(v) => setParam("env", v)} />
         <select className="select" value={legacy} onChange={(e) => setParam("legacy", e.target.value)}>
           {LEGACY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>

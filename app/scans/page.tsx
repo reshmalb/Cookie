@@ -294,6 +294,8 @@ function ScansInner() {
         </>
       )}
 
+      {/* Column explainers hidden — kept here so the wording is not lost if they are wanted back. */}
+      {/*
       <div className="section-title">About this data</div>
       <div className="card">
         <ul className="muted" style={{ lineHeight: 1.9, paddingLeft: 20, margin: 0 }}>
@@ -326,6 +328,7 @@ function ScansInner() {
           </li>
         </ul>
       </div>
+      */}
     </>
   );
 }

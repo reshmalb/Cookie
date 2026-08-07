@@ -10,6 +10,9 @@ import RegulationBadge from "@/components/RegulationBadge";
 import MultiSelect from "@/components/MultiSelect";
 import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
 import DateRange from "@/components/DateRange";
+import EnvFilter from "@/components/EnvFilter";
+import SiteEditModal from "@/components/SiteEditModal";
+import { useRole } from "@/components/useRole";
 
 interface SiteRow {
   id: string;
@@ -22,6 +25,29 @@ interface SiteRow {
   rawPlatform: string | null;
   verified: number;
   verifiedAt: string | null;
+  /**
+   * Post-cancellation script re-check. Only populated once the site's paid period
+   * has lapsed, so null means "still paying, or never checked" — never "missing".
+   */
+  scriptStatus: "present" | "removed" | "unknown" | null;
+  scriptCheckedAt: string | null;
+  scriptRemovedAt: string | null;
+  /**
+   * Worker-derived: serving now, and why not if not. Optional because the
+   * dashboard and the Worker deploy separately — an older Worker does not send
+   * them, and the helpers below fall back to `verified` + `scriptStatus`, which
+   * it has always sent. Treating "absent" as false marked every site not live.
+   */
+  bannerLive?: boolean;
+  bannerReason?: string | null;
+  /** Set when an operator overrode the status by hand, rather than the probe. */
+  bannerStatusOverride?: string | null;
+  bannerReasonOverride?: string | null;
+  bannerOverrideBy?: string | null;
+  bannerOverrideAt?: string | null;
+  /** Recorded cancellation date; the approx one is the period end instead. */
+  cancelledAt?: string | null;
+  cancelledAtApprox?: string | null;
   createdAt: string | null;
   bannerType: string | null;
   regionMode: string | null;
@@ -59,6 +85,8 @@ const BANNER_OPTIONS = [
   { v: "all", label: "All sites" },
   { v: "live", label: "Banner live" },
   { v: "not-live", label: "Banner not live" },
+  // Rows an operator moved out of this list; nothing was deleted.
+  { v: "excluded", label: "Not using ConsentBit" },
 ];
 
 /**
@@ -109,6 +137,118 @@ function fmtDate(s: string | null) {
 }
 
 
+/**
+ * Why a banner isn't serving. Empty when it is — a reason on a live row would
+ * only be noise.
+ *
+ * The worker derives the reason so this and any other view can't disagree; the
+ * page only chooses the wording. "Script removed" beats a cancelled subscription
+ * because it is the more specific fact: plenty of cancelled sites still have the
+ * script sitting on the page, and those are a different conversation.
+ */
+const REASONS: Record<string, { label: string; cls: string; title: string }> = {
+  "script-removed-after-cancel": {
+    label: "script removed",
+    cls: "badge st-canceled",
+    title: "Subscription cancelled and the script has since been taken off the page",
+  },
+  "script-removed": {
+    label: "script removed",
+    cls: "badge st-past_due",
+    title: "The script is no longer on the page, though the subscription has not lapsed",
+  },
+  "cancelled-never-installed": {
+    label: "cancelled, never installed",
+    cls: "badge st-canceled",
+    title: "The subscription is cancelled and the script was never detected on the domain",
+  },
+  "script-not-added": {
+    label: "script not added",
+    cls: "badge muted",
+    title: "Marked by an operator: the customer never added the script",
+  },
+  "other-tool": {
+    label: "uses another tool",
+    cls: "badge muted",
+    title: "Marked by an operator: the customer uses a different consent tool",
+  },
+  "cancelled": {
+    label: "cancelled",
+    cls: "badge st-canceled",
+    title: "Marked by an operator: subscription cancelled",
+  },
+  "other": {
+    label: "other",
+    cls: "badge muted",
+    title: "Marked by an operator",
+  },
+  "never-installed": {
+    label: "never installed",
+    cls: "badge muted",
+    title: "The script has never been detected on this domain",
+  },
+};
+
+/**
+ * Prefer what the Worker derived; compute the same thing locally when it didn't
+ * send it. Both inputs — Site.verified and the post-cancellation script re-check
+ * — are fields every version of the Worker returns, so the fallback is exact
+ * rather than a guess.
+ */
+function isBannerLive(site: SiteRow) {
+  if (typeof site.bannerLive === "boolean") return site.bannerLive;
+  return site.verified === 1 && site.scriptStatus !== "removed";
+}
+
+function bannerReasonOf(site: SiteRow) {
+  if (site.bannerReason !== undefined) return site.bannerReason;
+  const cancelled = site.planStatus === "canceled" || site.planStatus === "unpaid";
+  if (site.scriptStatus === "removed") {
+    return cancelled ? "script-removed-after-cancel" : "script-removed";
+  }
+  if (site.verified !== 1) return cancelled ? "cancelled-never-installed" : "never-installed";
+  return null;
+}
+
+/**
+ * Where the Banner value came from: a person, or the automated probe. Without
+ * this the two are indistinguishable, and an operator cannot tell whether a row
+ * still needs checking or has already been settled by hand.
+ */
+function VerifiedBy({ site }: { site: SiteRow }) {
+  if (site.bannerStatusOverride) {
+    const who = site.bannerOverrideBy ? ` by ${site.bannerOverrideBy}` : "";
+    const when = site.bannerOverrideAt ? ` on ${fmtDate(site.bannerOverrideAt)}` : "";
+    return (
+      <span className="badge internal" title={`Verified manually${who}${when}`}>
+        manually
+      </span>
+    );
+  }
+  if (site.scriptCheckedAt) {
+    return (
+      <span className="badge ok" title={`Checked automatically on ${fmtDate(site.scriptCheckedAt)}`}>
+        auto-checked
+      </span>
+    );
+  }
+  return <span className="muted">not checked</span>;
+}
+
+function BannerReason({ site }: { site: SiteRow }) {
+  const reason = bannerReasonOf(site);
+  if (isBannerLive(site) || !reason) return <span className="muted">—</span>;
+  const r = REASONS[reason];
+  if (!r) return <span className="badge muted">{reason}</span>;
+  // The re-check date is the useful follow-up question, so it rides along.
+  const when = site.scriptRemovedAt
+    ? ` · gone since ${fmtDate(site.scriptRemovedAt)}`
+    : site.scriptCheckedAt
+      ? ` · checked ${fmtDate(site.scriptCheckedAt)}`
+      : "";
+  return <span className={r.cls} title={r.title + when}>{r.label}</span>;
+}
+
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="card">
@@ -131,6 +271,10 @@ function SitesInner() {
   const from = params.get("from") || "";
   const to = params.get("to") || "";
   const audience = params.get("audience") || "all";
+  const env = params.get("env") || "all";
+  const { role } = useRole();
+  const canManage = role === "admin";
+  const [editing, setEditing] = useState<SiteRow | null>(null);
   const [search, setSearch] = useState(params.get("search") || "");
 
   const { data, error, loading, refreshing, refresh } = useCachedFetch<{
@@ -176,13 +320,13 @@ function SitesInner() {
     (platform !== "all" ? 1 : 0) + (banner !== "all" ? 1 : 0) + (audience !== "all" ? 1 : 0) +
     (regulation !== "all" ? 1 : 0) + (plans.length ? 1 : 0) + (legacy !== "all" ? 1 : 0) +
     (from || to ? 1 : 0) +
-    (params.get("search") ? 1 : 0);
+    (env !== "all" ? 1 : 0) + (params.get("search") ? 1 : 0);
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Sites</h1>
+          <h1>Domain Activated Sites</h1>
           <p>Every registered site, who owns it, and whether its banner is live.</p>
         </div>
       </div>
@@ -216,6 +360,7 @@ function SitesInner() {
           allLabel="All plans"
           noun="plans"
         />
+        <EnvFilter value={env} onChange={(v) => setParam("env", v)} />
         <select className="select" value={legacy} onChange={(e) => setParam("legacy", e.target.value)}>
           {LEGACY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
@@ -268,21 +413,22 @@ function SitesInner() {
               <thead>
                 <tr>
                   <th>Domain</th>
-                  <th>Name</th>
                   <th>Owner</th>
                   <th>Current plan</th>
-                  <th>Platform</th>
-                  <th>Regulation</th>
                   <th>Banner</th>
-                  <th>Configured</th>
+                  <th>Reason</th>
+                  <th>Verified</th>
                   <th>Created</th>
+                  {/* Always rendered. Hiding the whole column for viewers made a
+                      missing Edit button ambiguous between "no permission" and
+                      "stale page"; the buttons below say which. */}
+                  <th style={{ width: 132 }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {paged.slice.map((s) => (
                   <tr key={s.id} style={{ cursor: "default" }}>
                     <td className="mono"><SiteLink domain={s.domain} /></td>
-                    <td>{s.name || <span className="muted">—</span>}</td>
                     <td>
                       {s.ownerEmail ? (
                         <a
@@ -310,16 +456,7 @@ function SitesInner() {
                       ) : null}
                     </td>
                     <td>
-                      <span className={`badge ${s.platform}`}>{s.rawPlatform || s.platform}</span>
-                      {s.isLegacy ? (
-                        <span className="badge internal" style={{ marginLeft: 6 }}>
-                          {s.legacySource || "legacy"}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td><RegulationBadge regulation={s.regulation} /></td>
-                    <td>
-                      {s.verified ? (
+                      {isBannerLive(s) ? (
                         <span className="badge ok" title={s.verifiedAt ? `Verified ${fmtDate(s.verifiedAt)}` : undefined}>
                           live
                         </span>
@@ -327,12 +464,22 @@ function SitesInner() {
                         <span className="badge muted">not live</span>
                       )}
                     </td>
-                    <td>
-                      {s.hasCustomization
-                        ? <span className="badge ok">yes</span>
-                        : <span className="badge muted">no</span>}
-                    </td>
+                    <td><BannerReason site={s} /></td>
+                    <td><VerifiedBy site={s} /></td>
                     <td className="muted">{fmtDate(s.createdAt)}</td>
+                    <td>
+                        <span className="chip-row">
+                          <button
+                            className="btn"
+                            style={{ padding: "3px 9px", fontSize: 12 }}
+                            disabled={!canManage}
+                            title={canManage ? "Edit this site" : "Admin role required"}
+                            onClick={() => setEditing(s)}
+                          >
+                            Edit
+                          </button>
+                        </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -342,12 +489,32 @@ function SitesInner() {
         </>
       )}
 
+      {editing && (
+        <SiteEditModal
+          site={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); refresh(); }}
+        />
+      )}
+
+      {/* Column explainers hidden — kept here so the wording is not lost if they are wanted back. */}
+      {/*
       <div className="section-title">About these columns</div>
       <div className="card">
         <ul className="muted" style={{ lineHeight: 1.9, paddingLeft: 20, margin: 0 }}>
           <li>
             <b>Banner</b> is <span className="mono">Site.verified</span> — the ConsentBit script was
             actually detected on the live domain. This is the &quot;has added a banner&quot; filter.
+          </li>
+          <li>
+            <b>Script after cancel</b> is only asked once a site&apos;s paid period has actually
+            lapsed — which is a different moment from when they pressed cancel, since they keep
+            the banner until the period they paid for runs out. An empty cell means the question
+            does not apply yet. <b>still on</b> means they stopped paying but the script is still
+            being served; <b>removed</b> means it is gone. The check reads the custom domain if
+            there is one, otherwise the platform domain, and recognises every generation of the
+            embed including the old inline <span className="mono">api.consentbit.com</span> loader.
+            A site that cannot be reached several times running also reads as removed.
           </li>
           <li>
             <b>Configured</b> only means a <span className="mono">BannerCustomization</span> row exists.
@@ -373,6 +540,7 @@ function SitesInner() {
           <li>Owner is the organization&apos;s owner. A site whose organization has no owner shows as <b>no owner</b>.</li>
         </ul>
       </div>
+      */}
     </>
   );
 }

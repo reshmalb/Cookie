@@ -1,10 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import SiteLink from "./SiteLink";
+
+/**
+ * Fixed reasons, so the Reason column is groupable and filterable rather than a
+ * field of free text that never matches itself twice. Values are the stored
+ * strings; the worker keys its exclusion rule off the first two.
+ */
+export const OVERRIDE_REASONS = [
+  { v: "script-not-added", label: "Script not added" },
+  { v: "other-tool", label: "Added another consent tool" },
+  { v: "cancelled", label: "Subscription cancelled" },
+  { v: "other", label: "Other" },
+];
+
+/** The reasons that take a site out of the Domain Activated Sites list. */
+export const MOVES_OUT = ["script-not-added", "other-tool"];
 
 export interface EditableSite {
   id: string;
-  name: string;
+  /** Nullable: the sites list allows an unnamed site, the detail page does not. */
+  name: string | null;
   domain: string;
   customDomain?: string | null;
   stagingUrl?: string | null;
@@ -13,28 +30,13 @@ export interface EditableSite {
   bannerType: string | null;
   regionMode: string | null;
   verified: number;
+  /** Operator override of the banner status; null = follow the automated probe. */
+  bannerStatusOverride?: string | null;
+  bannerReasonOverride?: string | null;
+  bannerOverrideBy?: string | null;
+  scriptStatus?: string | null;
+  scriptCheckedAt?: string | null;
 }
-
-const PLATFORMS = ["webflow", "framer", "webapp"];
-
-/**
- * A handful of rows carry a platform string outside the three buckets. Keeping it
- * in the list means opening the dialog and pressing Save can't silently rewrite it
- * to whichever option happened to render first.
- */
-function platformOptions(current: string) {
-  return PLATFORMS.includes(current) ? PLATFORMS : [current, ...PLATFORMS];
-}
-const BANNER_TYPES = [
-  { v: "gdpr", label: "GDPR" },
-  { v: "ccpa", label: "CCPA" },
-  { v: "iab", label: "IAB TCF" },
-];
-const REGION_MODES = [
-  { v: "gdpr", label: "GDPR — shown everywhere" },
-  { v: "ccpa", label: "CCPA — US visitors only" },
-  { v: "both", label: "Both — routed by visitor region" },
-];
 
 /**
  * Edits a site's own columns. Subscriptions, licence keys, apiKey and
@@ -50,18 +52,45 @@ export default function SiteEditModal({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
-  const [name, setName] = useState(site.name || "");
-  const [domain, setDomain] = useState(site.domain || "");
+  // Sent back unchanged: read-only in the dialog, but omitting them from the
+  // PATCH would clear columns the form no longer shows.
+  const name = site.name || "";
+  const domain = site.domain || "";
   const [customDomain, setCustomDomain] = useState(site.customDomain || "");
   const [stagingUrl, setStagingUrl] = useState(site.stagingUrl || "");
-  const [platform, setPlatform] = useState((site.rawPlatform || site.platform || "webapp").toLowerCase());
-  const [bannerType, setBannerType] = useState((site.bannerType || "gdpr").toLowerCase());
-  const [regionMode, setRegionMode] = useState((site.regionMode || "gdpr").toLowerCase());
+  // Platform and regulation are no longer editable here, but are still sent back
+  // unchanged so a save cannot null columns the dialog no longer shows.
+  const platform = (site.rawPlatform || site.platform || "webapp").toLowerCase();
+  const bannerType = (site.bannerType || "gdpr").toLowerCase();
+  const regionMode = (site.regionMode || "gdpr").toLowerCase();
   const [verified, setVerified] = useState(Boolean(site.verified));
+  const [statusOverride, setStatusOverride] = useState(site.bannerStatusOverride || "");
+  const [reasonOverride, setReasonOverride] = useState(site.bannerReasonOverride || "");
+  const movesOut = statusOverride === "not-live" && MOVES_OUT.includes(reasonOverride);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const domainChanged = domain.trim().toLowerCase() !== (site.domain || "").toLowerCase();
+  /**
+   * Archive-and-remove. Separate from save() because it deletes the live rows —
+   * the domain is echoed back as confirmation, which the Worker checks, so a
+   * mis-click cannot remove a site.
+   */
+  async function archive() {
+    setSaving(true);
+    setError("");
+    try {
+      const qs = new URLSearchParams({ confirm: site.domain, reason: reasonOverride });
+      const res = await fetch(`/api/sites/${site.id}/archive?${qs}`, { method: "POST" });
+      const j = (await res.json()) as { archivedConsents?: number; error?: string };
+      if (!res.ok || j.error) throw new Error(j.error || "Archive failed");
+      onSaved(
+        `Archived ${site.domain}${j.archivedConsents ? ` with ${j.archivedConsents} consent record${j.archivedConsents === 1 ? "" : "s"}` : ""}.`
+      );
+    } catch (e: any) {
+      setError(e.message);
+      setSaving(false);
+    }
+  }
 
   async function save() {
     setSaving(true);
@@ -79,6 +108,9 @@ export default function SiteEditModal({
           banner_type: bannerType,
           region_mode: regionMode,
           verified: verified ? 1 : 0,
+          // "" clears the override and hands the row back to the automated probe.
+          bannerStatusOverride: statusOverride,
+          bannerReasonOverride: statusOverride ? reasonOverride : "",
         }),
       });
       const j = (await res.json()) as { error?: string };
@@ -102,26 +134,15 @@ export default function SiteEditModal({
 
         {error && <div className="notice err">{error}</div>}
 
-        <label className="field">
-          <span className="lbl">Name</span>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-
-        <label className="field">
-          <span className="lbl">Domain</span>
-          <input className="input" value={domain} onChange={(e) => setDomain(e.target.value)} />
-        </label>
-
-        {/* The CDN authorises each request by comparing the calling page's host
-            against this column, so an edit here takes the banner offline on the
-            old host the moment it saves. */}
-        {domainChanged && (
-          <div className="notice warn">
-            Changing the domain immediately stops the banner loading on <b>{site.domain}</b> —
-            the CDN refuses any page whose host does not match. Only change this if the site
-            genuinely moved.
-          </div>
-        )}
+        {/* Name and domain are read-only here. The domain is the CDN's
+            authorisation key — editing it takes the banner offline on the old
+            host the instant it saves — and the name is set by the platform. */}
+        <div className="kv" style={{ marginBottom: 14 }}>
+          <div className="k">Name</div>
+          <div>{site.name || <span className="muted">—</span>}</div>
+          <div className="k">Domain</div>
+          <div className="mono"><SiteLink domain={site.domain} /></div>
+        </div>
 
         <label className="field">
           <span className="lbl">Custom domain (optional)</span>
@@ -133,37 +154,90 @@ export default function SiteEditModal({
           <input className="input" value={stagingUrl} onChange={(e) => setStagingUrl(e.target.value)} />
         </label>
 
-        <label className="field">
-          <span className="lbl">Platform</span>
-          <select className="select" value={platform} onChange={(e) => setPlatform(e.target.value)}>
-            {platformOptions((site.rawPlatform || site.platform || "webapp").toLowerCase())
-              .map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-        </label>
-
-        <label className="field">
-          <span className="lbl">Banner type</span>
-          <select className="select" value={bannerType} onChange={(e) => setBannerType(e.target.value)}>
-            {BANNER_TYPES.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-          </select>
-        </label>
-
-        <label className="field">
-          <span className="lbl">Region mode</span>
-          <select className="select" value={regionMode} onChange={(e) => setRegionMode(e.target.value)}>
-            {REGION_MODES.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-          </select>
-        </label>
-
         <label className="field" style={{ display: "flex", alignItems: "center", gap: 9 }}>
           <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} />
           <span className="lbl" style={{ margin: 0 }}>Verified</span>
         </label>
 
+        <div className="section-title" style={{ marginTop: 4 }}>Banner status</div>
+
+        {/* What the automated probe last found, shown for context. The override
+            below wins over it, so seeing both is the point — otherwise it looks
+            as though the check simply didn't run. */}
+        <div className="kv" style={{ marginBottom: 12 }}>
+          <div className="k">Last check</div>
+          <div className="muted">
+            {site.scriptStatus
+              ? `${site.scriptStatus}${site.scriptCheckedAt ? ` · ${new Date(site.scriptCheckedAt).toLocaleString()}` : ""}`
+              : "never checked"}
+          </div>
+        </div>
+
+        <label className="field">
+          <span className="lbl">Override — leave on “Follow the check” to use the probe</span>
+          <select
+            className="select"
+            value={statusOverride}
+            onChange={(e) => setStatusOverride(e.target.value)}
+          >
+            <option value="">Follow the check</option>
+            <option value="live">Force: live</option>
+            <option value="not-live">Force: not live</option>
+          </select>
+        </label>
+
+        {/* Only "not live" needs explaining. A reason on a site being forced live
+            would go in the Reason column, which is blank for live rows anyway. */}
+        {statusOverride === "not-live" && (
+          <>
+            <label className="field">
+              <span className="lbl">Reason (shown in the Reason column)</span>
+              <select
+                className="select"
+                value={reasonOverride}
+                onChange={(e) => setReasonOverride(e.target.value)}
+              >
+                <option value="">Choose a reason…</option>
+                {OVERRIDE_REASONS.map((r) => (
+                  <option key={r.v} value={r.v}>{r.label}</option>
+                ))}
+              </select>
+            </label>
+
+            {/* The two "not using ConsentBit" reasons take the site out of the
+                Domain Activated list entirely — worth saying before Save, since
+                the row disappears from the view they are looking at. */}
+            {MOVES_OUT.includes(reasonOverride) && (
+              <div className="notice err">
+                <b>{site.domain}</b> and all its data will be moved to the archive and removed
+                from the live tables — it will vanish from Sites, Usage and the owner&apos;s
+                detail page. Its consent records are copied to the archive first, so nothing is
+                lost, but the live rows do not come back.
+              </div>
+            )}
+          </>
+        )}
+
+        {site.bannerOverrideBy && (
+          <div className="notice warn">
+            Currently overridden by <b>{site.bannerOverrideBy}</b>. An override wins over the
+            automated check until it is set back to “Follow the check”.
+          </div>
+        )}
+
         <div className="chip-row" style={{ justifyContent: "flex-end" }}>
           <button className="btn" onClick={onClose} disabled={saving}>Cancel</button>
-          <button className="btn primary" onClick={save} disabled={saving || !name.trim() || !domain.trim()}>
-            {saving ? <span className="spinner" /> : "Save site"}
+          {/* Moving a site out of the list is the consequential action here, so
+              it gets its own wording and danger styling rather than hiding behind
+              a generic Save. */}
+          <button
+            className={movesOut ? "btn danger" : "btn primary"}
+            onClick={movesOut ? archive : save}
+            disabled={saving || (statusOverride === "not-live" && !reasonOverride)}
+          >
+            {saving
+              ? <span className="spinner" />
+              : movesOut ? "Confirm and remove" : "Save site"}
           </button>
         </div>
       </div>

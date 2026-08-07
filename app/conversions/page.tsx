@@ -8,6 +8,7 @@ import { useCachedFetch } from "@/components/useCachedFetch";
 import SiteLink from "@/components/SiteLink";
 import DateRange from "@/components/DateRange";
 import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
+import EnvFilter from "@/components/EnvFilter";
 
 interface Transition {
   id: string;
@@ -124,6 +125,7 @@ function ConversionsInner() {
   const plan = params.get("plan") || "all";
   const from = params.get("from") || "";
   const to = params.get("to") || "";
+  const env = params.get("env") || "all";
   const [search, setSearch] = useState(params.get("search") || "");
 
   const { data, error, loading, refreshing, refresh } = useCachedFetch<{
@@ -163,7 +165,7 @@ function ConversionsInner() {
 
 
   const activeFilters =
-    (kind !== "all" ? 1 : 0) + (plan !== "all" ? 1 : 0) + (from || to ? 1 : 0) + (params.get("search") ? 1 : 0);
+    (kind !== "all" ? 1 : 0) + (plan !== "all" ? 1 : 0) + (from || to ? 1 : 0) + (env !== "all" ? 1 : 0) + (params.get("search") ? 1 : 0);
 
   return (
     <>
@@ -212,6 +214,7 @@ function ConversionsInner() {
         <select className="select" value={kind} onChange={(e) => setParam("kind", e.target.value)}>
           {KIND_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
+        <EnvFilter value={env} onChange={(v) => setParam("env", v)} />
         <select className="select" value={plan} onChange={(e) => setParam("plan", e.target.value)}>
           {PLAN_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
@@ -298,6 +301,8 @@ function ConversionsInner() {
         </>
       )}
 
+      {/* Explainer hidden — kept here so the wording is not lost if it is wanted back. */}
+      {/*
       <div className="section-title">How this is measured</div>
       <div className="card">
         <ul className="muted" style={{ lineHeight: 1.9, paddingLeft: 20, margin: 0 }}>
@@ -324,6 +329,7 @@ function ConversionsInner() {
           </li>
         </ul>
       </div>
+      */}
     </>
   );
 }

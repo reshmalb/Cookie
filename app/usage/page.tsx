@@ -9,6 +9,7 @@ import SiteLink from "@/components/SiteLink";
 import MultiSelect from "@/components/MultiSelect";
 import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
 import DateRange, { monthPresets } from "@/components/DateRange";
+import EnvFilter from "@/components/EnvFilter";
 
 interface UsageRow {
   siteId: string;
@@ -151,6 +152,7 @@ function UsageInner() {
   const plans = (params.get("plan") || "").split(",").filter(Boolean);
   const legacy = params.get("legacy") || "all";
   const audience = params.get("audience") || "all";
+  const env = params.get("env") || "all";
   const [search, setSearch] = useState(params.get("search") || "");
 
   const { data, error, loading, refreshing, refresh } =
@@ -198,7 +200,7 @@ function UsageInner() {
   const activeFilters =
     (state !== "all" ? 1 : 0) + (platform !== "all" ? 1 : 0) + (plans.length ? 1 : 0) +
     (legacy !== "all" ? 1 : 0) + (audience !== "all" ? 1 : 0) + (from || to ? 1 : 0) +
-    (params.get("search") ? 1 : 0);
+    (env !== "all" ? 1 : 0) + (params.get("search") ? 1 : 0);
 
   return (
     <>
@@ -289,6 +291,7 @@ function UsageInner() {
           allLabel="All plans"
           noun="plans"
         />
+        <EnvFilter value={env} onChange={(v) => setParam("env", v)} />
         <select className="select" value={legacy} onChange={(e) => setParam("legacy", e.target.value)}>
           {LEGACY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
@@ -416,6 +419,8 @@ function UsageInner() {
         </>
       )}
 
+      {/* Column explainers hidden — kept here so the wording is not lost if they are wanted back. */}
+      {/*
       <div className="section-title">About these numbers</div>
       <div className="card">
         <ul className="muted" style={{ lineHeight: 1.9, paddingLeft: 20, margin: 0 }}>
@@ -449,6 +454,7 @@ function UsageInner() {
           </li>
         </ul>
       </div>
+      */}
     </>
   );
 }

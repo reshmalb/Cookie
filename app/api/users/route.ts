@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
       audience: searchParams.get("audience") || undefined,
       billing: searchParams.get("billing") || undefined,
       legacy: searchParams.get("legacy") || undefined,
+      env: searchParams.get("env") || undefined,
     },
   });
   return NextResponse.json(r.data, { status: r.status });
