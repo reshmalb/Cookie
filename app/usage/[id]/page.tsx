@@ -1,5 +1,10 @@
 "use client";
 
+// Dynamic routes must opt into the Edge runtime explicitly or @cloudflare/next-on-pages
+// refuses the build. Static pages are prerendered and exempt, which is why the other
+// sections build without it — this one takes a param, so it is server-rendered.
+export const runtime = "edge";
+
 import { Suspense, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
