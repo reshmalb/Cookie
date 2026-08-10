@@ -6,6 +6,7 @@ import Shell from "@/components/Shell";
 import Pager, { usePaged } from "@/components/Pager";
 import { useCachedFetch } from "@/components/useCachedFetch";
 import SiteLink from "@/components/SiteLink";
+import { SiteJumps, BackLink } from "@/components/CrossLink";
 import RegulationBadge from "@/components/RegulationBadge";
 import MultiSelect from "@/components/MultiSelect";
 import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
@@ -340,10 +341,9 @@ function SitesInner() {
         </div>
       )}
 
-      {/* Registered-between range, above the rest of the filters. */}
-      <DateRange from={from} to={to} onChange={setRange} allowClear label="Registered" />
 
       <div className="filter-bar">
+        <DateRange from={from} to={to} onChange={setRange} allowClear label="Registered" />
         <select className="select" value={banner} onChange={(e) => setParam("banner", e.target.value)}>
           {BANNER_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
@@ -370,7 +370,7 @@ function SitesInner() {
 
         <form
           onSubmit={(e) => { e.preventDefault(); setParam("search", search); }}
-          style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}
+          className="filter-search"
         >
           <SearchSuggest
             value={search}
@@ -404,7 +404,10 @@ function SitesInner() {
       {loading ? (
         <div className="loading-block"><span className="spinner" /> Loading sites…</div>
       ) : sites.length === 0 ? (
-        <div className="card empty">No sites match these filters.</div>
+        <div className="card empty">
+          No sites match these filters.
+          <div style={{ marginTop: 10 }}><BackLink /></div>
+        </div>
       ) : (
         <>
           <Pager {...paged} noun="site" onPage={paged.setPage} />
@@ -428,7 +431,10 @@ function SitesInner() {
               <tbody>
                 {paged.slice.map((s) => (
                   <tr key={s.id} style={{ cursor: "default" }}>
-                    <td className="mono"><SiteLink domain={s.domain} /></td>
+                    <td className="mono">
+                      <SiteLink domain={s.domain} />
+                      <SiteJumps domain={s.domain} siteId={s.id} exclude={["sites"]} />
+                    </td>
                     <td>
                       {s.ownerEmail ? (
                         <a

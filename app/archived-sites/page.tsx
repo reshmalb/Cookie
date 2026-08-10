@@ -6,6 +6,7 @@ import Shell from "@/components/Shell";
 import Pager, { usePaged } from "@/components/Pager";
 import { useCachedFetch } from "@/components/useCachedFetch";
 import SiteLink from "@/components/SiteLink";
+import { SiteJumps, BackLink } from "@/components/CrossLink";
 import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
 
 interface ArchivedSite {
@@ -105,7 +106,7 @@ function ArchivedInner() {
       <div className="filter-bar">
         <form
           onSubmit={(e) => { e.preventDefault(); setParam("search", search); }}
-          style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}
+          className="filter-search"
         >
           <SearchSuggest
             value={search}
@@ -138,6 +139,7 @@ function ArchivedInner() {
             A site lands here when an admin marks it <b>Script not added</b> or
             <b> Added another consent tool</b> in Domain Activated Sites and confirms the removal.
           </div>
+        <div style={{ marginTop: 10 }}><BackLink /></div>
         </div>
       ) : (
         <>
@@ -159,7 +161,14 @@ function ArchivedInner() {
                 {paged.slice.map((r) => (
                   <tr key={r.id} style={{ cursor: "default" }}>
                     <td className="mono">
-                      {r.domain ? <SiteLink domain={r.domain} /> : <span className="muted">—</span>}
+                      {r.domain ? (
+                        <>
+                          <SiteLink domain={r.domain} />
+                          {/* Sites and Usage read live rows, which are gone for an
+                              archived site — those two would land on an empty list. */}
+                          <SiteJumps domain={r.domain} exclude={["sites", "usage"]} />
+                        </>
+                      ) : <span className="muted">—</span>}
                     </td>
                     <td>
                       {/* The User row survives — only the site was removed — so the

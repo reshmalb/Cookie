@@ -115,7 +115,7 @@ export default function ActivityPage() {
         </select>
         <form
           onSubmit={(e) => { e.preventDefault(); setQuery(search.trim()); }}
-          style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}
+          className="filter-search"
         >
           <input
             className="input"

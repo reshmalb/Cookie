@@ -6,10 +6,12 @@ import Shell from "@/components/Shell";
 import Pager, { usePaged } from "@/components/Pager";
 import { useCachedFetch } from "@/components/useCachedFetch";
 import SiteLink from "@/components/SiteLink";
+import { SiteJumps, BackLink } from "@/components/CrossLink";
 import MultiSelect from "@/components/MultiSelect";
 import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
 import DateRange, { monthPresets } from "@/components/DateRange";
 import EnvFilter from "@/components/EnvFilter";
+import UsagePageviewChart from "@/components/UsagePageviewChart";
 
 interface UsageRow {
   siteId: string;
@@ -32,6 +34,13 @@ interface UsageRow {
   pageviewsLimit: number | null;
   pageviewsPct: number | null;
   pageviewsOver: boolean;
+  /** Views served after the allowance ran out — recorded, but not counted or billed. */
+  pageviewsBlocked: number;
+  pageviewsTotal: number;
+  /** month -> day -> count. null when the site predates per-day tracking, which is
+      not the same as a month that genuinely saw no traffic. */
+  pageviewsDaily: Record<string, Record<string, number>> | null;
+  pageviewsDailyBlocked: Record<string, Record<string, number>> | null;
   scanLimitNotified: boolean;
 }
 
@@ -44,12 +53,20 @@ interface UsagePayload {
   /** True only for a range of exactly one whole month — see the worker. */
   limitsApplicable?: boolean;
   rows?: UsageRow[];
-  totals?: { scans: number; pageviews: number; scansOver: number; pageviewsOver: number };
+  totals?: {
+    scans: number;
+    pageviews: number;
+    pageviewsBlocked: number;
+    scansOver: number;
+    pageviewsOver: number;
+    sitesWithBlocked: number;
+  };
 }
 
 const STATE_OPTIONS = [
   { v: "all", label: "All sites" },
   { v: "over", label: "Over a limit" },
+  { v: "blocked", label: "Serving past the cap" },
   { v: "near", label: "Near a limit (80%+)" },
   { v: "active", label: "Used something" },
   { v: "idle", label: "No usage" },
@@ -117,12 +134,38 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 /**
  * used / limit with a proportional bar. A zero limit means the plan grants none
  * of that resource, which is shown as "—" rather than a divide-by-zero bar.
+ *
+ * `blocked` is traffic served after the allowance ran out. The manager worker stops
+ * incrementing the counter at the limit, so `used` can never exceed it and a bar drawn
+ * from `used` alone shows a site 10x over its plan identically to one exactly at it.
+ * When there is blocked traffic the track is rescaled to used+blocked and split: the
+ * solid segment is still exactly the allowance, and the light-red one is what was
+ * refused. The seam between them is the limit.
  */
 function Meter({
-  used, limit, pct, over,
-}: { used: number; limit: number | null; pct: number | null; over: boolean }) {
+  used, limit, pct, over, blocked = 0,
+}: {
+  used: number; limit: number | null; pct: number | null; over: boolean; blocked?: number;
+}) {
   const width = pct === null ? 0 : Math.min(pct, 100);
   const tone = over ? "over" : pct !== null && pct >= 80 ? "warn" : "ok";
+  const total = used + blocked;
+
+  // Counts rather than a percentage: "1333%" is unreadable at a glance and says
+  // nothing about scale, whereas the headroom (or the overshoot) is the number an
+  // operator actually acts on. Scans can genuinely exceed their allowance — they are
+  // counted from ScanHistory, not from a gated counter — so the over case is real.
+  const remaining = limit === null || limit <= 0 ? null : limit - used;
+  const remainLabel =
+    remaining === null ? null
+      : remaining > 0 ? `${num(remaining)} left`
+      : remaining === 0 ? "at cap"
+      : `+${num(-remaining)} over`;
+  // Needs a real bar to extend, and a total to divide by.
+  const hasOverflow = blocked > 0 && limit !== null && limit > 0 && total > 0;
+  const countedWidth = hasOverflow ? (used / total) * 100 : width;
+  const blockedWidth = hasOverflow ? (blocked / total) * 100 : 0;
+
   // A null limit means the chosen range isn't comparable to a monthly allowance,
   // so the number stands alone rather than beside a figure it doesn't relate to.
   return (
@@ -130,11 +173,29 @@ function Meter({
       <div className="meter-nums">
         <span className={over ? "meter-used over" : "meter-used"}>{num(used)}</span>
         {limit !== null && <span className="muted"> / {limit > 0 ? num(limit) : "—"}</span>}
-        {pct !== null && <span className={`meter-pct ${tone}`}>{pct}%</span>}
+        {remainLabel && (
+          <span className={`meter-remain ${tone}`} title={pct !== null ? `${pct}% of the allowance` : undefined}>
+            {remainLabel}
+          </span>
+        )}
+        {blocked > 0 && (
+          <span
+            className="meter-blocked"
+            title={`${num(blocked)} pageviews were served after the allowance ran out. They are recorded for reporting but are not counted against the plan and are not billed. Real traffic: ${num(total)}.`}
+          >
+            +{num(blocked)} blocked
+          </span>
+        )}
       </div>
       {limit !== null && limit > 0 && (
-        <div className="meter-track">
-          <div className={`meter-fill ${tone}`} style={{ width: `${width}%` }} />
+        <div className={hasOverflow ? "meter-track has-overflow" : "meter-track"}>
+          <div
+            className={`meter-fill ${tone}`}
+            style={{ width: `${hasOverflow ? countedWidth : width}%` }}
+          />
+          {hasOverflow && (
+            <div className="meter-fill blocked" style={{ width: `${blockedWidth}%` }} />
+          )}
         </div>
       )}
     </div>
@@ -202,6 +263,7 @@ function UsageInner() {
     (legacy !== "all" ? 1 : 0) + (audience !== "all" ? 1 : 0) + (from || to ? 1 : 0) +
     (env !== "all" ? 1 : 0) + (params.get("search") ? 1 : 0);
 
+
   return (
     <>
       <div className="page-head">
@@ -258,17 +320,10 @@ function UsageInner() {
         </div>
       )}
 
-      {/* No "All time" here: usage is always for a bounded window, and the worker
-          defaults to the current month so far when nothing is set. maxDate is
-          left at its default of today, like every other section. */}
-      <DateRange
-        from={shownFrom}
-        to={shownTo}
-        onChange={setRange}
-        presets={monthPresets()}
-      />
-
+      {/* Every filter is shown, as before — `compact` only shrinks the controls so
+          eight of them fit on one line instead of wrapping onto a second. */}
       <div className="filter-bar">
+        <DateRange from={shownFrom} to={shownTo} onChange={setRange} presets={monthPresets()} />
         <select className="select" value={state} onChange={(e) => setParam("state", e.target.value)}>
           {STATE_OPTIONS.map((o) => (
             <option
@@ -301,7 +356,7 @@ function UsageInner() {
 
         <form
           onSubmit={(e) => { e.preventDefault(); setParam("search", search); }}
-          style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}
+          className="filter-search"
         >
           <SearchSuggest
             value={search}
@@ -309,7 +364,7 @@ function UsageInner() {
             onSubmit={() => setParam("search", search)}
             onPick={(s) => { setSearch(s.primary); setParam("search", s.primary); }}
             items={suggestions}
-            placeholder="Search domain, site, org or owner email…"
+            placeholder="Search domain, org, owner…"
           />
           <button className="btn" type="submit">Search</button>
         </form>
@@ -336,9 +391,20 @@ function UsageInner() {
       ) : rows.length === 0 ? (
         <div className="card empty">
           No sites match these filters for {dayLabel(shownFrom)} – {dayLabel(shownTo)}.
+        <div style={{ marginTop: 10 }}><BackLink /></div>
         </div>
       ) : (
         <>
+          {/* Scoped by the same filter row above, so the chart and the table always
+              describe the same slice. The table doubles as this chart's table view. */}
+          <UsagePageviewChart
+            rows={rows}
+            limitsApplicable={limitsApplicable}
+            months={months}
+            refreshing={refreshing}
+          />
+
+          <div className="section-title">Per-site usage</div>
           <Pager {...paged} noun="site" onPage={paged.setPage} />
           <div className="table-wrap">
             <table>
@@ -355,9 +421,21 @@ function UsageInner() {
               </thead>
               <tbody>
                 {paged.slice.map((r) => (
-                  <tr key={r.siteId} style={{ cursor: "default" }}>
+                  // The whole row opens that site's full usage page. The jump links
+                  // and the owner link inside stopPropagation, so they still win.
+                  <tr
+                    key={r.siteId}
+                    style={{ cursor: "pointer" }}
+                    onClick={() => {
+                      const here = new URLSearchParams(params.toString());
+                      here.delete("from");
+                      const origin = "/usage" + (here.toString() ? `?${here}` : "");
+                      router.push(`/usage/${r.siteId}?from=${encodeURIComponent(origin)}`);
+                    }}
+                  >
                     <td className="mono">
                       <SiteLink domain={r.domain} />
+                      <SiteJumps domain={r.domain} siteId={r.siteId} exclude={["usage"]} />
                       {r.isLegacy ? (
                         <span className="badge internal" style={{ marginLeft: 6 }}>legacy</span>
                       ) : null}
@@ -389,6 +467,7 @@ function UsageInner() {
                         limit={r.pageviewsLimit}
                         pct={r.pageviewsPct}
                         over={r.pageviewsOver}
+                        blocked={r.pageviewsBlocked}
                       />
                     </td>
                     <td>
@@ -400,6 +479,14 @@ function UsageInner() {
                         )}
                         {r.scansOver && <span className="badge st-past_due">scans over</span>}
                         {r.pageviewsOver && <span className="badge st-past_due">pageviews over</span>}
+                        {r.pageviewsBlocked > 0 && (
+                          <span
+                            className="badge st-past_due"
+                            title={`Still serving traffic — ${num(r.pageviewsBlocked)} pageviews recorded past the cap (real traffic ${num(r.pageviewsTotal)})`}
+                          >
+                            {num(r.pageviewsBlocked)} blocked
+                          </span>
+                        )}
                         {limitsApplicable && !r.scansOver && !r.pageviewsOver && (
                           <span className="badge ok">within limits</span>
                         )}

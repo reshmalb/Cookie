@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
+import { BackLink } from "@/components/CrossLink";
 import Pager, { usePaged } from "@/components/Pager";
 import { useCachedFetch } from "@/components/useCachedFetch";
 import SiteLink from "@/components/SiteLink";
@@ -184,10 +185,9 @@ function ScansInner() {
         </div>
       )}
 
-      {/* Submitted-between range, above the rest of the filters. */}
-      <DateRange from={from} to={to} onChange={setRange} allowClear label="Submitted" />
 
       <div className="filter-bar">
+        <DateRange from={from} to={to} onChange={setRange} allowClear label="Submitted" />
         <select className="select" value={claimed} onChange={(e) => setParam("claimed", e.target.value)}>
           {CLAIMED_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
@@ -200,7 +200,7 @@ function ScansInner() {
         </select>
         <form
           onSubmit={(e) => { e.preventDefault(); setParam("search", search); }}
-          style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}
+          className="filter-search"
         >
           <input
             className="input"
@@ -230,7 +230,10 @@ function ScansInner() {
       {loading ? (
         <div className="loading-block"><span className="spinner" /> Loading scans…</div>
       ) : rows.length === 0 ? (
-        <div className="card empty">No scans match these filters.</div>
+        <div className="card empty">
+          No scans match these filters.
+          <div style={{ marginTop: 10 }}><BackLink /></div>
+        </div>
       ) : (
         <>
           <Pager {...paged} noun="scan" onPage={paged.setPage} />

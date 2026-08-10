@@ -10,6 +10,7 @@ import { useRole } from "@/components/useRole";
 import SiteLink from "@/components/SiteLink";
 import RegulationBadge from "@/components/RegulationBadge";
 import SiteEditModal from "@/components/SiteEditModal";
+import { SiteJumps } from "@/components/CrossLink";
 import SubscriptionEditModal from "@/components/SubscriptionEditModal";
 
 interface SiteRow {
@@ -419,7 +420,10 @@ export default function UserDetailPage() {
                             />
                           </td>
                         )}
-                        <td className="mono"><SiteLink domain={s.domain} /></td>
+                        <td className="mono">
+                          <SiteLink domain={s.domain} />
+                          <SiteJumps domain={s.domain} siteId={s.id} exclude={["users"]} />
+                        </td>
                         <td>{s.name}</td>
                         <td><span className={`badge ${s.platform}`}>{s.rawPlatform || s.platform}</span></td>
                         <td><RegulationBadge regulation={s.regulation} /></td>

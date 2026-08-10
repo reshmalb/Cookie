@@ -33,6 +33,9 @@
   --primary-hover: #2563eb;
   --danger: #ef4444;
   --danger-hover: #dc2626;
+  /* Washed-out red for the part of a meter that is past the allowance — has to read
+     as "same problem, lesser weight" beside solid --danger, not as its own colour. */
+  --danger-soft: rgba(239,68,68,.42);
   --success: #22c55e;
   --webflow: #4353ff;
   --framer: #a855f7;
@@ -78,6 +81,7 @@
     --primary-hover: #1d4ed8;
     --danger: #dc2626;
     --danger-hover: #b91c1c;
+    --danger-soft: rgba(220,38,38,.30);
     --success: #16a34a;
 
     --tint-blue: rgba(37,99,235,.12);     --on-blue: #1d4ed8;
@@ -114,6 +118,7 @@
   --primary-hover: #1d4ed8;
   --danger: #dc2626;
   --danger-hover: #b91c1c;
+  --danger-soft: rgba(220,38,38,.30);
   --success: #16a34a;
 
   --tint-blue: rgba(37,99,235,.12);     --on-blue: #1d4ed8;
@@ -350,6 +355,42 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary)
 .stat-strip .stat-value { font-size: 20px; font-weight: 600; line-height: 1.25; margin-top: 1px; }
 .stat-strip .stat-hint { font-size: 11px; color: var(--muted); line-height: 1.3; }
 
+/* Date range, collapsed into one dropdown. The trigger carries a dim label and
+   the current range, so the filter bar reads as one control per axis. */
+.daterange { position: relative; }
+.daterange-trigger { display: inline-flex; align-items: center; gap: 7px; text-align: left; font: inherit; font-size: 13px; }
+.daterange-trigger.is-set { border-color: var(--border-strong); color: var(--text); }
+.daterange-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.daterange-panel {
+  position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 260px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px; box-shadow: 0 10px 26px rgba(0,0,0,.28);
+}
+.daterange-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.daterange-presets .btn { padding: 5px 9px; font-size: 12px; }
+.daterange-custom {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+}
+.daterange-custom .input { padding: 5px 8px; font-size: 12px; flex: 1; min-width: 0; }
+
+/* Filter controls sit tighter now that the date row is one control. */
+
+/* Cross-section jump links, under a domain.
+   Green rather than the default link colour so they read as navigation between
+   sections and not as another data field — and via the theme's green tokens, so
+   they stay legible on both the dark and light backgrounds. */
+/* The domain itself carries the colour — it is the subject of the row. The jumps
+   under it are secondary navigation and stay quiet until hovered, so a table of
+   many rows doesn't turn into a wall of colour. */
+.site-link { color: var(--on-green); font-weight: 600; }
+.site-link:hover { color: var(--success); text-decoration: underline; }
+
+.site-jumps { display: block; margin-top: 3px; font-size: 11px; line-height: 1.5; }
+.site-jumps a { color: var(--muted); white-space: nowrap; }
+.site-jumps a:hover { color: var(--text); text-decoration: underline; }
+.site-jumps-sep { color: var(--border-strong); padding: 0 1px; }
+
 /* Usage meters */
 .meter-cell { display: flex; flex-direction: column; gap: 5px; min-width: 170px; }
 .meter-nums { font-size: 12px; white-space: nowrap; }
@@ -359,11 +400,32 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary)
 .meter-pct.ok { color: var(--muted); }
 .meter-pct.warn { color: var(--on-amber); }
 .meter-pct.over { color: var(--on-red); }
+
+/* Headroom left / overshoot, shown in place of the percentage. */
+.meter-remain { margin-left: 8px; font-weight: 600; }
+.meter-remain.ok { color: var(--muted); }
+.meter-remain.warn { color: var(--on-amber); }
+.meter-remain.over { color: var(--on-red); }
 .meter-track { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .meter-fill { height: 100%; border-radius: 999px; }
 .meter-fill.ok { background: var(--success); }
 .meter-fill.warn { background: var(--on-amber); }
 .meter-fill.over { background: var(--danger); }
+
+/* Over-quota traffic. The track is laid out as two segments so the light-red part
+   reads as an extension of the solid bar rather than a separate measurement: solid
+   = counted against the plan, light = served but refused. Square off the inner edges
+   so they meet as one continuous bar. */
+.meter-track.has-overflow { display: flex; }
+.meter-track.has-overflow .meter-fill.over { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.meter-fill.blocked {
+  background: var(--danger-soft);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  /* The seam marks exactly where the allowance ran out. */
+  border-left: 1px solid var(--danger);
+}
+.meter-blocked { margin-left: 8px; font-weight: 600; color: var(--on-red); }
 
 /* Badges */
 .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: capitalize; }
@@ -447,3 +509,240 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary)
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .loading-block { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: 40px 0; justify-content: center; }
+
+/* ------------------------------------------------------------------ */
+/* Pageview volume chart (Usage)                                       */
+/* ------------------------------------------------------------------ */
+/* Ranked horizontal bars on ONE shared scale, which is the reading the table
+   below cannot give: its meters are each normalised to their own site's
+   allowance, so bar length there says "how full", not "how much". Colour is the
+   status palette the meters already use, so the two agree; it is never the only
+   signal, since every bar carries its value and the tooltip names the state. */
+.uchart { --uc-name: 190px; --uc-val: 104px; --uc-gap: 12px; }
+.uchart-head {
+  display: flex; flex-wrap: wrap; gap: 8px 18px;
+  align-items: baseline; justify-content: space-between; margin-bottom: 14px;
+}
+.uchart-sub { font-size: 12px; color: var(--muted); line-height: 1.5; max-width: 60ch; }
+
+.uchart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
+.uchart-key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.uchart-sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.uchart-sw.ok { background: var(--success); }
+.uchart-sw.warn { background: var(--on-amber); }
+.uchart-sw.over { background: var(--danger); }
+.uchart-sw.neutral { background: var(--primary); }
+.uchart-sw.blocked { background: var(--danger-soft); }
+
+.uchart-plot { position: relative; }
+
+/* Hairline, solid, one step off the surface, behind the bars — inset to span
+   exactly the track column so the ticks below line up with them. */
+.uchart-grid {
+  position: absolute; top: 0; bottom: 20px;
+  left: calc(var(--uc-name) + var(--uc-gap));
+  right: calc(var(--uc-val) + var(--uc-gap));
+  pointer-events: none;
+}
+.uchart-gridline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }
+
+.uchart-rows { display: flex; flex-direction: column; gap: 1px; max-height: 300px; overflow-y: auto; overscroll-behavior: contain; }
+.uchart-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--uc-name) 1fr var(--uc-val);
+  column-gap: var(--uc-gap);
+  align-items: center;
+  /* Kept at the 24px hit-target minimum — the bar itself is 10px, the rest is the
+     target. Going below this makes the rows hard to click, not just tighter. */
+  min-height: 24px;
+  border-radius: 6px;
+  outline: none;
+}
+.uchart-row:hover, .uchart-row:focus-visible { background: var(--surface-2); }
+.uchart-row:focus-visible { box-shadow: 0 0 0 2px var(--primary); }
+
+.uchart-name {
+  font-size: 12px; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding-left: 6px;
+}
+
+.uchart-track { position: relative; height: 10px; }
+.uchart-bar {
+  position: absolute; top: 0; height: 100%;
+  /* Square at the baseline it grows from, rounded at the data end. */
+  border-radius: 0 4px 4px 0;
+  min-width: 3px;
+}
+.uchart-bar.ok { background: var(--success); }
+.uchart-bar.warn { background: var(--on-amber); }
+.uchart-bar.over { background: var(--danger); }
+.uchart-bar.neutral { background: var(--primary); }
+.uchart-bar.blocked { background: var(--danger-soft); }
+
+/* That site's own allowance on the shared axis. Rendered only when it falls
+   inside the axis — see the component. */
+.uchart-limit {
+  position: absolute; top: -3px; bottom: -3px; width: 2px;
+  background: var(--border-strong); border-radius: 1px;
+}
+
+.uchart-val {
+  font-size: 12px; text-align: right; white-space: nowrap;
+  font-variant-numeric: tabular-nums; /* a column of numbers — align them */
+  padding-right: 6px;
+}
+.uchart-val .over { color: var(--on-red); font-weight: 600; }
+
+.uchart-axis {
+  position: relative; height: 20px;
+  margin-left: calc(var(--uc-name) + var(--uc-gap));
+  margin-right: calc(var(--uc-val) + var(--uc-gap));
+}
+.uchart-tick {
+  position: absolute; top: 5px; transform: translateX(-50%);
+  font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+/* Keep the end ticks inside the plot instead of hanging off it. */
+.uchart-tick:first-child { transform: none; }
+.uchart-tick:last-child { transform: translateX(-100%); }
+
+/* Enhances, never gates: every value here is also in the table below. Shown on
+   keyboard focus as well as hover. */
+.uchart-tip {
+  display: none;
+  position: absolute; left: var(--uc-name); top: 100%; z-index: 20;
+  margin-top: 2px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: 8px; padding: 9px 11px; font-size: 12px; line-height: 1.55;
+  box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  white-space: nowrap; pointer-events: none;
+}
+.uchart-row:hover .uchart-tip, .uchart-row:focus-visible .uchart-tip { display: block; }
+.uchart-tip b { margin-right: 6px; }
+.uchart-tip-blocked { color: var(--on-red); }
+.uchart-tip-tone.ok { color: var(--on-green); }
+.uchart-tip-tone.warn { color: var(--on-amber); }
+.uchart-tip-tone.over { color: var(--on-red); }
+
+/* The domain column is the first thing to cost more than it returns on narrow
+   screens; the value stays, because that is the number being read. */
+@media (max-width: 720px) {
+  .uchart { --uc-name: 120px; --uc-val: 88px; --uc-gap: 8px; }
+  .uchart-tip { left: 0; white-space: normal; max-width: 80vw; }
+}
+
+/* --- Row list is now every site, and each row opens a daily breakdown --- */
+.uchart-row { cursor: pointer; }
+.uchart-row.open { background: var(--surface-2); }
+.uchart-caret {
+  display: inline-block; width: 12px; color: var(--muted);
+  font-size: 9px; margin-right: 2px; vertical-align: middle;
+}
+.uchart-name { display: flex; align-items: center; gap: 2px; }
+.uchart-name > :last-child { overflow: hidden; text-overflow: ellipsis; }
+
+/* Daily breakdown for the selected site. Two series — counted and served-past-the-cap
+   — rather than a per-day status tint, which would claim the site was already over
+   its allowance on the 1st. */
+.uchart-daily {
+  margin: 4px 0 10px;
+  padding: 12px 14px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.uchart-daily.empty-daily { font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+.uchart-daily-head {
+  display: flex; flex-wrap: wrap; gap: 6px 16px;
+  align-items: baseline; justify-content: space-between;
+  font-size: 12px; margin-bottom: 10px;
+}
+.uchart-daily-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
+.uchart-sw.counted { background: var(--primary); }
+
+.uchart-daily-plot { display: flex; gap: 8px; }
+
+/* Y ticks sit in their own column so the columns below start at a clean baseline. */
+.uchart-daily-y {
+  display: flex; flex-direction: column; justify-content: space-between;
+  height: 120px; text-align: right; flex: none; min-width: 34px;
+}
+.uchart-daily-ytick {
+  font-size: 10px; color: var(--muted); line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.uchart-daily-cols {
+  position: relative; flex: 1;
+  display: flex; align-items: flex-end; gap: 2px; /* the 2px surface gap between adjacent bars */
+  height: 120px;
+  padding-bottom: 15px; /* room for the day labels, inside the plot's own height */
+  box-sizing: content-box;
+}
+.uchart-daily-grid {
+  position: absolute; left: 0; right: 0; top: 0; height: 120px;
+  display: flex; flex-direction: column; justify-content: space-between;
+  pointer-events: none;
+}
+.uchart-gridline-h { height: 1px; background: var(--border); }
+
+.uchart-daily-col {
+  position: relative; flex: 1 1 0; min-width: 0; max-width: 24px;
+  height: 100%; outline: none;
+}
+.uchart-daily-stack {
+  display: flex; flex-direction: column; justify-content: flex-end;
+  height: 100%; gap: 2px;
+}
+/* A non-zero day must never render as nothing. One refused view against a 2,000-view
+   axis is 0.06px, so the days after a site hits its cap would vanish — exactly the
+   reading the blocked series exists to show. Mirrors min-width on .uchart-bar. */
+.uchart-daily-seg { width: 100%; min-height: 2px; }
+/* Square at the baseline it grows from, rounded at the data end. */
+.uchart-daily-seg.counted { background: var(--primary); border-radius: 3px 3px 0 0; }
+.uchart-daily-seg.counted.has-above { border-radius: 0; }
+.uchart-daily-seg.blocked { background: var(--danger-soft); border-radius: 3px 3px 0 0; }
+
+.uchart-daily-x {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: -15px; font-size: 10px; color: var(--muted);
+  font-variant-numeric: tabular-nums; line-height: 1;
+}
+.uchart-daily-x.hide { visibility: hidden; }
+
+.uchart-daily-col:hover .uchart-daily-stack,
+.uchart-daily-col:focus-visible .uchart-daily-stack { filter: brightness(1.18); }
+.uchart-daily-col:focus-visible { box-shadow: 0 0 0 2px var(--primary); border-radius: 3px; }
+
+/* Day tooltip is centred on its column rather than pinned to the row's name gutter. */
+.uchart-tip-day { left: 50%; transform: translateX(-50%); top: auto; bottom: 100%; margin-bottom: 6px; }
+.uchart-daily-col:hover .uchart-tip-day,
+.uchart-daily-col:focus-visible .uchart-tip-day { display: block; }
+
+.uchart-daily-foot { font-size: 11px; margin-top: 12px; }
+
+@media (max-width: 720px) {
+  .uchart-daily-y { min-width: 28px; }
+  .uchart-daily-col { max-width: none; }
+}
+
+/* --- Compact filter bar (every section) --- */
+/* All filters stay visible; they are simply smaller so the whole row fits on one
+   line. The multiselect trigger has its own min-width, so shrinking the selects
+   alone would still wrap the row. */
+.filter-bar { gap: 6px; margin-bottom: 14px; }
+.filter-bar .select,
+.filter-bar .btn,
+.filter-bar .input {
+  padding-top: 5px; padding-bottom: 5px; font-size: 12px;
+}
+.filter-bar .select { padding-left: 9px; padding-right: 24px; background-position: right 7px center; }
+.filter-bar .btn { padding-left: 11px; padding-right: 11px; }
+.filter-bar .multiselect-trigger { min-width: 104px; font-size: 12px; }
+
+/* The search was the widest thing in the row and pushed the filters onto a second
+   line; capped so it flexes down instead of forcing a wrap. */
+.filter-search { display: flex; gap: 6px; flex: 0 1 260px; min-width: 150px; }

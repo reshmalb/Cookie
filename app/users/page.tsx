@@ -3,6 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
+import { BackLink, SiteJumps } from "@/components/CrossLink";
 import { useRole } from "@/components/useRole";
 import Pager, { usePaged } from "@/components/Pager";
 import { useCachedFetch, invalidateCache } from "@/components/useCachedFetch";
@@ -201,21 +202,13 @@ function BannerTypeBadges({ regulations }: { regulations?: string[] }) {
  */
 function UserAccordion({ id }: { id: string }) {
   const router = useRouter();
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [error, setError] = useState("");
 
-  useEffect(() => {
-    let alive = true;
-    fetch(`/api/users/${id}`)
-      .then(async (res) => {
-        const j = (await res.json()) as Detail & { error?: string };
-        if (!res.ok) throw new Error(j.error || "Failed to load");
-        return j;
-      })
-      .then((j) => { if (alive) setDetail(j); })
-      .catch((e) => { if (alive) setError(e.message); });
-    return () => { alive = false; };
-  }, [id]);
+  // The shared cache rather than a bare fetch. This component unmounts whenever the
+  // row is collapsed, so re-opening a user re-ran a request that had just finished —
+  // and in dev, StrictMode's double-invoked effect fired it twice on every open.
+  // invalidateCache() matches by substring, so the existing invalidateCache("/api/users")
+  // after a bulk delete already drops these per-user entries too.
+  const { data: detail, error } = useCachedFetch<Detail>(`/api/users/${id}`);
 
   if (error) return <div className="notice err" style={{ margin: 0 }}>{error}</div>;
   if (!detail) {
@@ -296,7 +289,13 @@ function UserAccordion({ id }: { id: string }) {
                   <tbody>
                     {org.sites.map((s) => (
                       <tr key={s.id} style={{ cursor: "default" }}>
-                        <td className="mono"><SiteLink domain={s.domain} /></td>
+                        {/* Same jump row every other section puts under a domain —
+                            without it an expanded user was a dead end, with no way
+                            through to that site's usage, scans or conversions. */}
+                        <td className="mono">
+                          <SiteLink domain={s.domain} />
+                          <SiteJumps domain={s.domain} siteId={s.id} exclude={["users"]} />
+                        </td>
                         <td>{s.name || <span className="muted">—</span>}</td>
                         <td>
                           <span className={`badge ${s.platform}`}>{s.platform}</span>
@@ -318,23 +317,6 @@ function UserAccordion({ id }: { id: string }) {
           </div>
         ))
       )}
-
-      <div style={{ marginTop: 14 }}>
-        {/* An <a> so middle-click / "open in new tab" still work, but the plain
-            left-click is driven by the router — the navigation path this app is
-            actually known to work with. */}
-        <a
-          className="btn"
-          href={`/users/${detail.id}`}
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-            e.preventDefault();
-            router.push(`/users/${detail.id}`);
-          }}
-        >
-          Open full detail page →
-        </a>
-      </div>
     </div>
   );
 }
@@ -345,7 +327,7 @@ function UsersInner() {
   const { role } = useRole();
   const canManage = role === "admin";
 
-  const platform = (params.get("platform") as Platform) || "all";
+  const platform = params.get("platform") || "all";
   // Both are comma-separated lists in the URL — e.g. ?status=trialing,active.
   const plans = (params.get("plan") || "").split(",").filter(Boolean);
   const statuses = (params.get("status") || "").split(",").filter(Boolean);
@@ -440,21 +422,14 @@ function UsersInner() {
     setNotice("");
     try {
       const ids = selectedUsers.map((u) => u.id).join(",");
-      const res = await fetch(`/api/users?ids=${encodeURIComponent(ids)}&confirm=DELETE`, {
-        method: "DELETE",
-      });
-      const j = (await res.json()) as {
-        deletedCount?: number;
-        requested?: number;
-        error?: string;
-      };
-      if (!res.ok || j.error) throw new Error(j.error || "Delete failed");
-
-      setNotice(
-        `Deleted ${j.deletedCount ?? selectedUsers.length} user${
-          (j.deletedCount ?? selectedUsers.length) === 1 ? "" : "s"
-        } and all their data.`
+      const res = await fetch(
+        `/api/users?ids=${encodeURIComponent(ids)}&confirm=DELETE`,
+        { method: "DELETE" }
       );
+      const j = await res.json();
+      if (!res.ok || j.error) throw new Error(j.error || "Delete failed");
+      const n = j.deletedCount ?? selectedUsers.length;
+      setNotice(`Deleted ${n} user${n === 1 ? "" : "s"} and all their data.`);
       setSelected(new Set());
       setExpanded(new Set());
       setShowBulkDelete(false);
@@ -464,8 +439,8 @@ function UsersInner() {
       invalidateCache("/api/users");
       invalidateCache("/api/sites");
       refresh();
-    } catch (e: any) {
-      setDeleteError(e.message);
+    } catch (e) {
+      setDeleteError((e as Error).message);
     } finally {
       setDeleting(false);
     }
@@ -482,8 +457,10 @@ function UsersInner() {
   /** Both dates move in one navigation, so no fetch sees a half-applied range. */
   function setRange(nextFrom: string, nextTo: string) {
     const qs = new URLSearchParams(params.toString());
-    if (nextFrom) qs.set("from", nextFrom); else qs.delete("from");
-    if (nextTo) qs.set("to", nextTo); else qs.delete("to");
+    if (nextFrom) qs.set("from", nextFrom);
+    else qs.delete("from");
+    if (nextTo) qs.set("to", nextTo);
+    else qs.delete("to");
     router.push("/users?" + qs.toString());
   }
 
@@ -508,14 +485,9 @@ function UsersInner() {
   }
 
   const activeFilterCount =
-    (platform !== "all" ? 1 : 0) +
-    (billing !== "all" ? 1 : 0) +
-    (plans.length ? 1 : 0) +
-    (statuses.length ? 1 : 0) +
-    (legacy !== "all" ? 1 : 0) +
-    (audience !== "all" ? 1 : 0) +
-    (from || to ? 1 : 0) +
-    (env !== "all" ? 1 : 0) + (params.get("search") ? 1 : 0);
+    (platform !== "all" ? 1 : 0) + (billing !== "all" ? 1 : 0) + (plans.length ? 1 : 0) +
+    (statuses.length ? 1 : 0) + (legacy !== "all" ? 1 : 0) + (audience !== "all" ? 1 : 0) +
+    (from || to ? 1 : 0) + (env !== "all" ? 1 : 0) + (params.get("search") ? 1 : 0);
 
   return (
     <>
@@ -526,11 +498,11 @@ function UsersInner() {
         </div>
       </div>
 
-      {/* Signed-up-between range, above the rest of the filters. */}
-      <DateRange from={from} to={to} onChange={setRange} allowClear label="Signed up" />
+      <div style={{ marginTop: 14 }}>
 
       {/* Filter bar */}
       <div className="filter-bar">
+        <DateRange from={from} to={to} onChange={setRange} allowClear label="Signed up" />
         <select className="select" value={platform} onChange={(e) => setParam("platform", e.target.value)}>
           {PLATFORM_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
@@ -561,7 +533,7 @@ function UsersInner() {
           {AUDIENCE_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
 
-        <form onSubmit={submitSearch} style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}>
+        <form onSubmit={submitSearch} className="filter-search">
           <SearchSuggest
             value={search}
             onChange={setSearch}
@@ -592,7 +564,10 @@ function UsersInner() {
       {loading ? (
         <div className="loading-block"><span className="spinner" /> Loading users…</div>
       ) : users.length === 0 ? (
-        <div className="card empty">No users match these filters.</div>
+        <div className="card empty">
+          No users match these filters.
+          <div style={{ marginTop: 10 }}><BackLink /></div>
+        </div>
       ) : (
         <>
           <Pager {...paged} noun="user" onPage={paged.setPage} />
@@ -762,6 +737,7 @@ function UsersInner() {
           </div>
         </div>
       )}
+      </div>
     </>
   );
 }

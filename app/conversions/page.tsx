@@ -6,6 +6,7 @@ import Shell from "@/components/Shell";
 import Pager, { usePaged } from "@/components/Pager";
 import { useCachedFetch } from "@/components/useCachedFetch";
 import SiteLink from "@/components/SiteLink";
+import { SiteJumps, BackLink } from "@/components/CrossLink";
 import DateRange from "@/components/DateRange";
 import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
 import EnvFilter from "@/components/EnvFilter";
@@ -208,9 +209,9 @@ function ConversionsInner() {
         />
       </div>
 
-      <DateRange from={from} to={to} onChange={setRange} allowClear label="Happened" />
 
       <div className="filter-bar">
+        <DateRange from={from} to={to} onChange={setRange} allowClear label="Happened" />
         <select className="select" value={kind} onChange={(e) => setParam("kind", e.target.value)}>
           {KIND_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
@@ -221,7 +222,7 @@ function ConversionsInner() {
 
         <form
           onSubmit={(e) => { e.preventDefault(); setParam("search", search); }}
-          style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}
+          className="filter-search"
         >
           <SearchSuggest
             value={search}
@@ -261,6 +262,7 @@ function ConversionsInner() {
             the billing worker shipped rather than showing past history. Widen the date range, or
             wait for the next subscription change.
           </div>
+        <div style={{ marginTop: 10 }}><BackLink /></div>
         </div>
       ) : (
         <>
@@ -288,7 +290,12 @@ function ConversionsInner() {
                     </td>
                     <td><PlanMove t={t} /></td>
                     <td className="mono">
-                      {t.domain ? <SiteLink domain={t.domain} /> : <span className="muted">—</span>}
+                      {t.domain ? (
+                        <>
+                          <SiteLink domain={t.domain} />
+                          <SiteJumps domain={t.domain} exclude={["conversions"]} />
+                        </>
+                      ) : <span className="muted">—</span>}
                     </td>
                     <td className="mono">{t.userEmail || <span className="muted">—</span>}</td>
                     <td>{signedMoney(t.mrrDeltaCents)}</td>

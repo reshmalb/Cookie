@@ -150,13 +150,6 @@ export default function NotificationsPage() {
       <div className="page-head">
         <div>
           <h1>Notifications</h1>
-          <p>
-            Alerts raised by the backend. A <b>full refund cancels the subscription</b> and the site
-            stops being served immediately; a partial refund is left running for you to decide on.
-            <b> Cancellations</b> are subscriptions that ended or that Stripe gave up collecting on.
-            <b> Limits reached</b> are sites that have used up their monthly scan or pageview
-            allowance and are being throttled.
-          </p>
         </div>
         <button
           className="btn"
@@ -206,7 +199,7 @@ export default function NotificationsPage() {
         </select>
         <form
           onSubmit={(e) => { e.preventDefault(); setQuery(search.trim()); }}
-          style={{ display: "flex", gap: 8, flex: 1, minWidth: 220 }}
+          className="filter-search"
         >
           <input
             className="input"

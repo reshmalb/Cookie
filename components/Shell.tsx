@@ -41,23 +41,21 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
+        {/* Overview hidden from the nav. The route itself still exists and still
+            resolves, so any bookmark or "/" redirect keeps working — only the link
+            is gone. Restore by uncommenting.
         <Link className={`nav-link ${isActive("/") ? "active" : ""}`} href="/">
           ▦ Overview
         </Link>
+        */}
         <Link className={`nav-link ${isActive("/users") ? "active" : ""}`} href="/users">
           ◉ Users
         </Link>
         <Link className={`nav-link ${isActive("/sites") ? "active" : ""}`} href="/sites">
           ⬡ Domain Activated Sites
         </Link>
-        <Link className={`nav-link ${isActive("/archived-sites") ? "active" : ""}`} href="/archived-sites">
-          ⌸ Archived sites
-        </Link>
         <Link className={`nav-link ${isActive("/usage") ? "active" : ""}`} href="/usage">
           ◔ Usage &amp; limits
-        </Link>
-        <Link className={`nav-link ${isActive("/conversions") ? "active" : ""}`} href="/conversions">
-          ⇄ Plan conversions
         </Link>
         <Link className={`nav-link ${isActive("/scans") ? "active" : ""}`} href="/scans">
           ⌕ Cookie Checker List
@@ -65,6 +63,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/notifications") ? "active" : ""}`} href="/notifications">
           ⚑ Notifications
           {unread > 0 && <span className="nav-count">{unread > 99 ? "99+" : unread}</span>}
+        </Link>
+
+        {/* Moved to the end of the content sections — both are occasional lookups
+            rather than daily ones. They stay above the role-gated admin links below,
+            which belong with the account controls in the footer. */}
+        <Link className={`nav-link ${isActive("/archived-sites") ? "active" : ""}`} href="/archived-sites">
+          ⌸ Archived sites
+        </Link>
+        <Link className={`nav-link ${isActive("/conversions") ? "active" : ""}`} href="/conversions">
+          ⇄ Plan conversions
         </Link>
         {role === "admin" && (
           <Link className={`nav-link ${isActive("/activity") ? "active" : ""}`} href="/activity">

@@ -24,6 +24,7 @@ export default function SiteLink({ domain }: { domain: string | null | undefined
   if (!href) return <span className="muted">—</span>;
   return (
     <a
+      className="site-link"
       href={href}
       target="_blank"
       rel="noopener noreferrer"
