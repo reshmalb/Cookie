@@ -471,6 +471,18 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary)
 .kv { display: grid; grid-template-columns: 150px 1fr; gap: 8px 14px; font-size: 13px; }
 .kv .k { color: var(--muted); }
 
+/* Scheduled banner sweep panel (components/BannerSweepPanel.tsx) */
+.sweep { margin-bottom: 16px; }
+.sweep-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.sweep-title { font-weight: 700; font-size: 14px; display: flex; align-items: center; }
+/* Fixed track + a width-driven fill, so progress animates rather than jumping
+   the layout as the number of checked sites climbs. */
+.sweep-bar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 14px; }
+.sweep-bar > span { display: block; height: 100%; background: var(--primary); border-radius: 999px; transition: width .4s ease; }
+.sweep-counts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; margin-top: 10px; }
+.sweep-detail { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.sweep-detail ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.75; }
+
 .notice { padding: 11px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
 .notice.err { background: var(--notice-err-bg); color: var(--notice-err-fg); border: 1px solid var(--notice-err-bd); }
 .notice.ok { background: var(--notice-ok-bg); color: var(--notice-ok-fg); border: 1px solid var(--notice-ok-bd); }

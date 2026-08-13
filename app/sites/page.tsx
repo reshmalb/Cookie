@@ -13,12 +13,24 @@ import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
 import DateRange from "@/components/DateRange";
 import EnvFilter from "@/components/EnvFilter";
 import SiteEditModal from "@/components/SiteEditModal";
+import SiteAltDomains from "@/components/SiteAltDomains";
+import BannerSweepPanel from "@/components/BannerSweepPanel";
 import { useRole } from "@/components/useRole";
 
 interface SiteRow {
   id: string;
   name: string | null;
   domain: string;
+  /**
+   * Hosts the site also runs on. `domain` is frozen at signup, so a site that
+   * registered with its builder's staging URL keeps that here forever — the real
+   * domain lands in customDomain once the worker confirms it with the platform.
+   * Optional: an older Worker deploy does not send them.
+   */
+  customDomain?: string | null;
+  stagingUrl?: string | null;
+  customDomainSource?: string | null;
+  customDomainDetectedAt?: string | null;
   /** Tier of the subscription currently governing this site; "free" when none. */
   plan: string;
   planStatus: string | null;
@@ -33,6 +45,14 @@ interface SiteRow {
   scriptStatus: "present" | "removed" | "unknown" | null;
   scriptCheckedAt: string | null;
   scriptRemovedAt: string | null;
+  /**
+   * The twice-monthly sweep over the whole list (BannerSweepPanel). Unlike the
+   * fields above it covers every site, not only lapsed ones. `foundIn` is where
+   * in the document the embed was — 'head' is where it belongs, 'body' still
+   * works but is worth knowing about. Optional: an older Worker does not send them.
+   */
+  bannerSweepAt?: string | null;
+  bannerSweepFoundIn?: "head" | "body" | null;
   /**
    * Worker-derived: serving now, and why not if not. Optional because the
    * dashboard and the Worker deploy separately — an older Worker does not send
@@ -227,8 +247,15 @@ function VerifiedBy({ site }: { site: SiteRow }) {
     );
   }
   if (site.scriptCheckedAt) {
+    // Where the sweep found the embed rides along in the tooltip: a banner loaded
+    // from the body works, but it is the answer to "why is it slow to appear".
+    const where = site.bannerSweepFoundIn
+      ? site.bannerSweepFoundIn === "head"
+        ? " — script found in <head>"
+        : " — script found in the body, not <head>"
+      : "";
     return (
-      <span className="badge ok" title={`Checked automatically on ${fmtDate(site.scriptCheckedAt)}`}>
+      <span className="badge ok" title={`Checked automatically on ${fmtDate(site.scriptCheckedAt)}${where}`}>
         auto-checked
       </span>
     );
@@ -341,6 +368,12 @@ function SitesInner() {
         </div>
       )}
 
+      {/* The re-check that keeps the Banner column honest. Above the filters
+          because a run rewrites what every row below says, and `refresh` so the
+          table reloads the moment one finishes rather than showing pre-sweep
+          statuses until the operator notices. */}
+      <BannerSweepPanel onFinished={refresh} />
+
 
       <div className="filter-bar">
         <DateRange from={from} to={to} onChange={setRange} allowClear label="Registered" />
@@ -433,6 +466,13 @@ function SitesInner() {
                   <tr key={s.id} style={{ cursor: "default" }}>
                     <td className="mono">
                       <SiteLink domain={s.domain} />
+                      <SiteAltDomains
+                        domain={s.domain}
+                        customDomain={s.customDomain}
+                        stagingUrl={s.stagingUrl}
+                        customDomainSource={s.customDomainSource}
+                        customDomainDetectedAt={s.customDomainDetectedAt}
+                      />
                       <SiteJumps domain={s.domain} siteId={s.id} exclude={["sites"]} />
                     </td>
                     <td>

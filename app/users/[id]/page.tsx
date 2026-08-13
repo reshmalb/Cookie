@@ -10,11 +10,15 @@ import { useRole } from "@/components/useRole";
 import SiteLink from "@/components/SiteLink";
 import RegulationBadge from "@/components/RegulationBadge";
 import SiteEditModal from "@/components/SiteEditModal";
+import SiteAltDomains from "@/components/SiteAltDomains";
 import { SiteJumps } from "@/components/CrossLink";
 import SubscriptionEditModal from "@/components/SubscriptionEditModal";
 
 interface SiteRow {
   id: string; name: string; domain: string; customDomain: string | null; stagingUrl: string | null;
+  // How customDomain was established, and when. Optional: an older Worker deploy
+  // does not send them.
+  customDomainSource?: string | null; customDomainDetectedAt?: string | null;
   platform: string; rawPlatform: string | null;
   verified: number; isLegacy: number; legacySource: string | null; createdAt: string | null;
   bannerType: string | null; regionMode: string | null; regulation: string;
@@ -422,6 +426,13 @@ export default function UserDetailPage() {
                         )}
                         <td className="mono">
                           <SiteLink domain={s.domain} />
+                          <SiteAltDomains
+                            domain={s.domain}
+                            customDomain={s.customDomain}
+                            stagingUrl={s.stagingUrl}
+                            customDomainSource={s.customDomainSource}
+                            customDomainDetectedAt={s.customDomainDetectedAt}
+                          />
                           <SiteJumps domain={s.domain} siteId={s.id} exclude={["users"]} />
                         </td>
                         <td>{s.name}</td>

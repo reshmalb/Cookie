@@ -25,6 +25,7 @@ const ACTION_GROUPS = [
   { v: "account.", label: "Account management" },
   { v: "user.", label: "User changes" },
   { v: "site.", label: "Site deletions" },
+  { v: "banner_sweep.", label: "Banner checks" },
 ];
 
 function fmt(s: string | null) {
@@ -48,6 +49,8 @@ const LABELS: Record<string, string> = {
   "user.delete": "Deleted a user everywhere",
   "user.bulk_delete": "Bulk-deleted users",
   "site.delete": "Deleted sites",
+  "banner_sweep.start": "Started a banner check of every site",
+  "banner_sweep.cancel": "Stopped a banner check",
 };
 
 function outcomeBadge(outcome: string) {
