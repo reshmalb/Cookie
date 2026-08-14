@@ -42,6 +42,8 @@ interface SweepState {
   history: Run[];
   eligible: number;
   autoRunsThisMonth: number;
+  /** How many scheduled runs should have happened by today this month. */
+  autoRunsDue?: number;
   maxAutoRunsPerMonth: number;
   batchSize: number;
   error?: string;
@@ -188,8 +190,22 @@ export default function BannerSweepPanel({ onFinished }: { onFinished?: () => vo
               <button
                 className="btn danger"
                 disabled={!canManage || !!busy}
-                title={canManage ? "Stop the run. Results already recorded are kept." : "Admin role required"}
-                onClick={() => act("cancel", "cancel")}
+                title={
+                  canManage
+                    ? "Abandon this run. Results already recorded are kept, but the schedule will NOT resume it — the remaining sites go unchecked until the next run."
+                    : "Admin role required"
+                }
+                // Cancelling is terminal: the drain cron only advances a run that
+                // is still 'running'. Stopping a healthy run therefore looks like
+                // a pause and behaves like an abort, so it asks first.
+                onClick={() => {
+                  const left = cur && cur.remaining !== null ? cur.remaining : null;
+                  const msg =
+                    "Abandon this run?\n\n" +
+                    (left !== null ? `${left.toLocaleString()} site(s) would be left unchecked. ` : "") +
+                    "The schedule will not pick it up again — it continues on its own if you simply leave it running.";
+                  if (confirm(msg)) act("cancel", "cancel");
+                }}
               >
                 {busy === "cancel" ? <span className="spinner" /> : "Stop"}
               </button>
@@ -236,9 +252,13 @@ export default function BannerSweepPanel({ onFinished }: { onFinished?: () => vo
               <span className="muted">{cur.remaining.toLocaleString()} to go</span>
             )}
           </div>
-          <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-            {state?.batchSize ?? 15} sites every 5 minutes, so this continues on its own — you can
-            close this page.
+          {/* The single most important thing to know about this panel: it is not
+              driving the run, the schedule is. Stated as a notice rather than
+              muted small print, because reading it as something that needs
+              babysitting leads to clicking Stop, which abandons the run. */}
+          <div className="notice ok" style={{ margin: "10px 0 0" }}>
+            Running automatically — {state?.batchSize ?? 15} sites every 5 minutes until it finishes.
+            Nothing to click; you can close this page. The button below only skips ahead.
           </div>
         </>
       )}
@@ -287,8 +307,14 @@ export default function BannerSweepPanel({ onFinished }: { onFinished?: () => vo
               hand is never overwritten by a run.
             </li>
             <li>
-              Automatic runs this month: {state?.autoRunsThisMonth ?? 0} of{" "}
-              {state?.maxAutoRunsPerMonth ?? 2}. Running it by hand is not capped.
+              Scheduled runs this month: <b>{state?.autoRunsThisMonth ?? 0}</b> of{" "}
+              {state?.maxAutoRunsPerMonth ?? 2}
+              {typeof state?.autoRunsDue === "number" &&
+                state.autoRunsThisMonth < state.autoRunsDue &&
+                " — one is overdue and will start within 5 minutes"}
+              . Both are guaranteed: if a scheduled start is ever missed, the next
+              five-minute tick picks it up. Running it by hand, here or per-site, is
+              never capped.
             </li>
           </ul>
 

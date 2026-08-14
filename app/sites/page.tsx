@@ -304,6 +304,9 @@ function SitesInner() {
   const canManage = role === "admin";
   const [editing, setEditing] = useState<SiteRow | null>(null);
   const [search, setSearch] = useState(params.get("search") || "");
+  /** Site id whose on-demand check is in flight, and the last result to report. */
+  const [checking, setChecking] = useState<string | null>(null);
+  const [checkNote, setCheckNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const { data, error, loading, refreshing, refresh } = useCachedFetch<{
     sites?: SiteRow[];
@@ -334,6 +337,33 @@ function SitesInner() {
     if (!value || value === "all") qs.delete(key);
     else qs.set(key, value);
     router.push("/sites?" + qs.toString());
+  }
+
+  /**
+   * Re-check one site right now, without waiting for the scheduled sweep.
+   *
+   * The same probe and the same columns the sweep writes, so a site checked by
+   * hand and one checked by the schedule are indistinguishable afterwards —
+   * there is one answer per site, never two that disagree.
+   */
+  async function checkOne(site: SiteRow) {
+    setChecking(site.id);
+    setCheckNote(null);
+    try {
+      const res = await fetch(`/api/sites/${site.id}/check`, { method: "POST" });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j?.error || "Check failed");
+      const verdict =
+        j.status === "present" ? "script found — live"
+        : j.status === "removed" ? "no script on the page — not live"
+        : "could not be reached, status left unchanged";
+      setCheckNote({ ok: j.status !== "removed", text: `${site.domain}: ${verdict}` });
+      refresh();
+    } catch (e: any) {
+      setCheckNote({ ok: false, text: `${site.domain}: ${e?.message || "check failed"}` });
+    } finally {
+      setChecking(null);
+    }
   }
 
   /** Both dates move in one navigation, so no fetch sees a half-applied range. */
@@ -434,6 +464,22 @@ function SitesInner() {
         </div>
       )}
 
+      {/* Outcome of a per-row Check. The Banner cell updates on its own via the
+          refresh, but the verdict is worth stating: "not live" and "could not be
+          reached" look identical in the table and mean very different things. */}
+      {checkNote && (
+        <div className={checkNote.ok ? "notice ok" : "notice warn"}>
+          {checkNote.text}
+          <button
+            className="btn"
+            style={{ padding: "1px 8px", fontSize: 12, marginLeft: 10 }}
+            onClick={() => setCheckNote(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {loading ? (
         <div className="loading-block"><span className="spinner" /> Loading sites…</div>
       ) : sites.length === 0 ? (
@@ -515,6 +561,23 @@ function SitesInner() {
                     <td className="muted">{fmtDate(s.createdAt)}</td>
                     <td>
                         <span className="chip-row">
+                          {/* On-demand version of the scheduled sweep, for one
+                              row. Admin-only for the same reason the sweep is:
+                              it writes the banner status and makes an outbound
+                              request to the customer's site. */}
+                          <button
+                            className="btn"
+                            style={{ padding: "3px 9px", fontSize: 12 }}
+                            disabled={!canManage || checking !== null}
+                            title={
+                              canManage
+                                ? "Fetch this site now and re-check whether the banner script is on it"
+                                : "Admin role required"
+                            }
+                            onClick={() => checkOne(s)}
+                          >
+                            {checking === s.id ? <span className="spinner" /> : "Check"}
+                          </button>
                           <button
                             className="btn"
                             style={{ padding: "3px 9px", fontSize: 12 }}
