@@ -12,6 +12,7 @@ import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
 import DateRange, { monthPresets } from "@/components/DateRange";
 import EnvFilter from "@/components/EnvFilter";
 import UsagePageviewChart from "@/components/UsagePageviewChart";
+import { formatPeriod, periodProgress, renewsIn } from "@/lib/period";
 
 interface UsageRow {
   siteId: string;
@@ -26,6 +27,16 @@ interface UsageRow {
   ownerId: string | null;
   ownerEmail: string | null;
   plan: string;
+  /**
+   * The subscription's billing window, and the status it is in. Optional: an
+   * older Worker deploy does not send them, and the column then reads "—" rather
+   * than inventing a period. NOT the window the usage figures cover — those are
+   * calendar months. See lib/period.ts.
+   */
+  planStatus?: string | null;
+  planPeriodStart?: string | null;
+  planPeriodEnd?: string | null;
+  planInterval?: string | null;
   scansUsed: number;
   scansLimit: number | null;
   scansPct: number | null;
@@ -120,6 +131,53 @@ function dayLabel(ymd: string) {
     : dt.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
+
+/**
+ * The subscription's billing window — "Jul 7 – Aug 6, 2026" — with how far
+ * through it today is.
+ *
+ * Sits beside the plan rather than beside the meters on purpose: the allowance
+ * does NOT run on this window. Scans and pageviews are counted per calendar month
+ * in UTC, so a customer billed on the 7th still resets on the 1st. Next to the
+ * bars it would read as the period they are measured over, which is the one thing
+ * it must not be mistaken for.
+ */
+function PlanPeriod({ row }: { row: UsageRow }) {
+  const label = formatPeriod(row.planPeriodStart, row.planPeriodEnd);
+  if (!label) {
+    return (
+      <span
+        className="muted"
+        title={
+          row.plan === "free"
+            ? "Free sites have no billing period."
+            : "Stripe has not given us a period for this subscription — common on migrated legacy rows."
+        }
+      >
+        —
+      </span>
+    );
+  }
+
+  const progress = periodProgress(row.planPeriodStart, row.planPeriodEnd);
+  const rel = renewsIn(row.planPeriodEnd);
+  const verb = rel.endsWith("ago")
+    ? "ended"
+    : row.planStatus === "canceled" || row.planStatus === "unpaid"
+      ? "ends"
+      : "renews";
+
+  return (
+    <div>
+      <div>{label}</div>
+      <div className="muted" style={{ fontSize: 12 }}>
+        {progress && `day ${progress.dayOf} of ${progress.totalDays} · `}
+        {rel && `${verb} ${rel}`}
+        {row.planInterval === "yearly" && " · yearly"}
+      </div>
+    </div>
+  );
+}
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -405,6 +463,16 @@ function UsageInner() {
           />
 
           <div className="section-title">Per-site usage</div>
+          {/* Stated in the open rather than left in the column's tooltip: reading
+              the usage bars as "what they have used this billing period" is the
+              natural mistake once a period is on screen, and it is wrong by up to
+              a month. */}
+          <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
+            <b>Plan period</b> is when the customer is billed. The allowance runs on the
+            calendar month instead — scans and pageviews reset on the 1st (UTC) whatever
+            day the plan renews, so the bars below are this month&apos;s usage, not this
+            billing period&apos;s.
+          </div>
           <Pager {...paged} noun="site" onPage={paged.setPage} />
           <div className="table-wrap">
             <table>
@@ -413,6 +481,12 @@ function UsageInner() {
                   <th>Domain</th>
                   <th>Owner</th>
                   <th>Plan</th>
+                  <th
+                    style={{ minWidth: 170 }}
+                    title="The subscription's billing window. Allowances do NOT run on it — scans and pageviews are counted per calendar month in UTC, so they reset on the 1st whatever day the plan renews."
+                  >
+                    Plan period
+                  </th>
                   <th>Platform</th>
                   <th style={{ minWidth: 190 }}>Scans</th>
                   <th style={{ minWidth: 190 }}>Pageviews</th>
@@ -457,6 +531,7 @@ function UsageInner() {
                       )}
                     </td>
                     <td><span className={`badge plan-${r.plan}`}>{r.plan}</span></td>
+                    <td><PlanPeriod row={r} /></td>
                     <td><span className={`badge ${r.platform}`}>{r.rawPlatform || r.platform}</span></td>
                     <td>
                       <Meter used={r.scansUsed} limit={r.scansLimit} pct={r.scansPct} over={r.scansOver} />

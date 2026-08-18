@@ -9,6 +9,7 @@ import { Suspense, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
 import { useCachedFetch } from "@/components/useCachedFetch";
+import { formatPeriod, periodProgress, renewsIn } from "@/lib/period";
 import SiteLink from "@/components/SiteLink";
 import { SiteJumps, BackLink } from "@/components/CrossLink";
 import {
@@ -51,6 +52,11 @@ interface UsageRow extends PageviewChartRow {
   pageviewsPct: number | null;
   pageviewsTotal: number;
   scanLimitNotified: boolean;
+  /** Billing window — not the window the figures below are counted over. */
+  planStatus?: string | null;
+  planPeriodStart?: string | null;
+  planPeriodEnd?: string | null;
+  planInterval?: string | null;
 }
 
 interface Payload {
@@ -304,6 +310,26 @@ function DetailInner() {
           <SiteJumps domain={row.domain} exclude={["usage"]} />
         </div>
       </div>
+
+      {/* The billing window, stated before the monthly figures below it. The two
+          windows differ — usage resets on the 1st (UTC), billing on the renewal
+          day — so the labels below say "this month" and this one does not. */}
+      {formatPeriod(row.planPeriodStart, row.planPeriodEnd) && (
+        <div className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
+          <b>Plan period</b> {formatPeriod(row.planPeriodStart, row.planPeriodEnd)}
+          {(() => {
+            const p = periodProgress(row.planPeriodStart, row.planPeriodEnd);
+            const rel = renewsIn(row.planPeriodEnd);
+            const verb = rel.endsWith("ago")
+              ? "ended"
+              : row.planStatus === "canceled" || row.planStatus === "unpaid"
+                ? "ends"
+                : "renews";
+            return ` — ${p ? `day ${p.dayOf} of ${p.totalDays}, ` : ""}${verb} ${rel}`;
+          })()}
+          . The allowances below run on the calendar month instead, resetting on the 1st.
+        </div>
+      )}
 
       <div className="stat-strip">
         <Stat

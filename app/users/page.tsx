@@ -496,6 +496,12 @@ function UsersInner() {
           <h1>Users</h1>
           <p>Browse, edit and delete users across Webflow, Framer and Webapp.</p>
         </div>
+        {/* Re-runs the same query server-side, so it exports everything the
+            filters match rather than the page currently on screen — with each
+            account's subscriptions spelled out instead of badged. */}
+        <a className="btn" href={"/api/users/export?" + params.toString()} download>
+          Export CSV
+        </a>
       </div>
 
       <div style={{ marginTop: 14 }}>

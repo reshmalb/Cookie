@@ -13,6 +13,7 @@ import SiteEditModal from "@/components/SiteEditModal";
 import SiteAltDomains from "@/components/SiteAltDomains";
 import { SiteJumps } from "@/components/CrossLink";
 import SubscriptionEditModal from "@/components/SubscriptionEditModal";
+import { formatPeriod, renewsIn } from "@/lib/period";
 
 interface SiteRow {
   id: string; name: string; domain: string; customDomain: string | null; stagingUrl: string | null;
@@ -22,10 +23,19 @@ interface SiteRow {
   platform: string; rawPlatform: string | null;
   verified: number; isLegacy: number; legacySource: string | null; createdAt: string | null;
   bannerType: string | null; regionMode: string | null; regulation: string;
+  /**
+   * Tier of the subscription governing this site — the org may have several, and
+   * one pinned to a site wins. Optional: an older Worker deploy does not send it.
+   */
+  plan?: string | null; planStatus?: string | null;
+  /** That subscription's billing window, passed through to the site editor. */
+  planPeriodStart?: string | null; planPeriodEnd?: string | null;
 }
 interface Sub {
   id: string; stripeSubscriptionId: string | null; planId: string | null; planType: string;
   interval: string; status: string; currentPeriodEnd: string | null;
+  /** Start of the billing window. Optional: an older Worker deploy sends only the end. */
+  currentPeriodStart?: string | null;
   cancelAtPeriodEnd: number | null; amountCents: number | null; licenseKey: string | null;
 }
 interface Org { id: string; name: string; createdAt: string | null; sites: SiteRow[]; subscriptions: Sub[]; }
@@ -466,7 +476,7 @@ export default function UserDetailPage() {
                     <thead>
                       <tr>
                         <th>Plan name</th><th>Billing type</th><th>Interval</th><th>Status</th>
-                        <th>Amount</th><th>Renews</th><th>License</th>
+                        <th>Amount</th><th style={{ minWidth: 150 }}>Plan period</th><th>License</th>
                         {canManage && <th style={{ width: 60 }} />}
                       </tr>
                     </thead>
@@ -491,7 +501,20 @@ export default function UserDetailPage() {
                             ) : null}
                           </td>
                           <td>{s.amountCents != null ? `$${(s.amountCents / 100).toFixed(2)}` : "—"}</td>
-                          <td className="muted">{fmt(s.currentPeriodEnd)}</td>
+                          {/* The whole window, not just its end: "renews on the
+                              6th" says nothing about which day the cycle began,
+                              which is what makes a mid-month usage figure
+                              readable. Falls back to the end alone when Stripe
+                              gave us no start — common on migrated rows. */}
+                          <td className="muted">
+                            {formatPeriod(s.currentPeriodStart, s.currentPeriodEnd) || "—"}
+                            {s.currentPeriodEnd && (
+                              <div style={{ fontSize: 12 }}>
+                                {s.cancelAtPeriodEnd || s.status === "canceled" ? "ends" : "renews"}{" "}
+                                {renewsIn(s.currentPeriodEnd)}
+                              </div>
+                            )}
+                          </td>
                           <td className="mono">{s.licenseKey || "—"}</td>
                           {canManage && (
                             <td>

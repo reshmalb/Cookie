@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import SiteLink from "./SiteLink";
+import { formatPeriod } from "@/lib/period";
 
 /**
  * Fixed reasons, so the Reason column is groupable and filterable rather than a
@@ -18,6 +19,9 @@ export const OVERRIDE_REASONS = [
 /** The reasons that take a site out of the Domain Activated Sites list. */
 export const MOVES_OUT = ["script-not-added", "other-tool"];
 
+/** Tiers, matching SITE_PLAN_IDS in the Worker's queries.js. */
+export const SITE_PLANS = ["free", "basic", "essential", "growth"];
+
 export interface EditableSite {
   id: string;
   /** Nullable: the sites list allows an unnamed site, the detail page does not. */
@@ -27,6 +31,16 @@ export interface EditableSite {
   stagingUrl?: string | null;
   platform: string;
   rawPlatform?: string | null;
+  /**
+   * Tier of the subscription governing this site — not a Site column, which is
+   * why it saves through its own path. Optional: an older Worker deploy does not
+   * send it on the user detail page, and the dropdown then starts on free.
+   */
+  plan?: string | null;
+  planStatus?: string | null;
+  /** That subscription's billing window, shown read-only beside the dropdown. */
+  planPeriodStart?: string | null;
+  planPeriodEnd?: string | null;
   bannerType: string | null;
   regionMode: string | null;
   verified: number;
@@ -64,6 +78,9 @@ export default function SiteEditModal({
   const bannerType = (site.bannerType || "gdpr").toLowerCase();
   const regionMode = (site.regionMode || "gdpr").toLowerCase();
   const [verified, setVerified] = useState(Boolean(site.verified));
+  const currentPlan = (site.plan || "free").toLowerCase();
+  const [plan, setPlan] = useState(currentPlan);
+  const planChanged = plan !== currentPlan;
   const [statusOverride, setStatusOverride] = useState(site.bannerStatusOverride || "");
   const [reasonOverride, setReasonOverride] = useState(site.bannerReasonOverride || "");
   const movesOut = statusOverride === "not-live" && MOVES_OUT.includes(reasonOverride);
@@ -111,11 +128,19 @@ export default function SiteEditModal({
           // "" clears the override and hands the row back to the automated probe.
           bannerStatusOverride: statusOverride,
           bannerReasonOverride: statusOverride ? reasonOverride : "",
+          // Sent only when actually changed: the plan writes to a Subscription
+          // row, so an unrelated save must not touch billing at all.
+          ...(planChanged ? { plan } : {}),
         }),
       });
-      const j = (await res.json()) as { error?: string };
+      const j = (await res.json()) as { error?: string; plan?: { message?: string } };
       if (!res.ok || j.error) throw new Error(j.error || "Save failed");
-      onSaved(`Saved ${domain.trim() || site.domain}.`);
+      // The Worker decides which subscription row a plan change lands on, so its
+      // account of what happened is the one worth showing.
+      onSaved(
+        `Saved ${domain.trim() || site.domain}.` +
+          (j.plan?.message ? ` ${j.plan.message}` : "")
+      );
     } catch (e: any) {
       setError(e.message);
       setSaving(false);
@@ -158,6 +183,53 @@ export default function SiteEditModal({
           <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} />
           <span className="lbl" style={{ margin: 0 }}>Verified</span>
         </label>
+
+        <div className="section-title" style={{ marginTop: 4 }}>Plan</div>
+
+        <label className="field">
+          <span className="lbl">
+            Tier of the subscription governing this site
+            {site.planStatus && site.planStatus !== "active" && (
+              <span className={`badge st-${site.planStatus}`} style={{ marginLeft: 8 }}>
+                {site.planStatus === "canceled" ? "cancelled" : site.planStatus}
+              </span>
+            )}
+          </span>
+          <select className="select" value={plan} onChange={(e) => setPlan(e.target.value)}>
+            {(SITE_PLANS.includes(currentPlan) ? SITE_PLANS : [currentPlan, ...SITE_PLANS]).map(
+              (p) => <option key={p} value={p}>{p}</option>
+            )}
+          </select>
+        </label>
+
+        {/* Read-only: the period comes from Stripe with the subscription, and is
+            here because "which plan" and "until when" are usually the same
+            question. Absent on free sites and on migrated rows without one. */}
+        {formatPeriod(site.planPeriodStart, site.planPeriodEnd) && (
+          <div className="kv" style={{ marginBottom: 12 }}>
+            <div className="k">Plan period</div>
+            <div>
+              {formatPeriod(site.planPeriodStart, site.planPeriodEnd)}
+              <div className="muted" style={{ fontSize: 12 }}>
+                Billing window. Usage allowances reset on the 1st of the calendar month,
+                not on this date.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Only worth saying once they have actually moved it — the two things an
+            operator cannot see from here are which row it lands on and whether
+            Stripe will overwrite it. The save confirms which of them happened. */}
+        {planChanged && (
+          <div className="notice warn">
+            Changing the plan writes to the subscription governing <b>{site.domain}</b>, not to the
+            site. If that subscription also covers other sites in the same organisation, this site
+            gets its own plan instead and the others keep theirs. On a Stripe-backed subscription
+            this is a local override — the next webhook for it restores Stripe&apos;s value, so use
+            it to correct a drifted or legacy record, not to change what a customer is billed.
+          </div>
+        )}
 
         <div className="section-title" style={{ marginTop: 4 }}>Banner status</div>
 

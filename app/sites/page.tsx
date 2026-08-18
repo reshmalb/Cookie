@@ -16,6 +16,7 @@ import SiteEditModal from "@/components/SiteEditModal";
 import SiteAltDomains from "@/components/SiteAltDomains";
 import BannerSweepPanel from "@/components/BannerSweepPanel";
 import { useRole } from "@/components/useRole";
+import { formatPeriod } from "@/lib/period";
 
 interface SiteRow {
   id: string;
@@ -34,6 +35,12 @@ interface SiteRow {
   /** Tier of the subscription currently governing this site; "free" when none. */
   plan: string;
   planStatus: string | null;
+  /**
+   * That subscription's billing window. Optional: an older Worker deploy does not
+   * send them. Not the usage window — allowances run on the calendar month.
+   */
+  planPeriodStart?: string | null;
+  planPeriodEnd?: string | null;
   platform: string;
   rawPlatform: string | null;
   verified: number;
@@ -387,6 +394,12 @@ function SitesInner() {
           <h1>Domain Activated Sites</h1>
           <p>Every registered site, who owns it, and whether its banner is live.</p>
         </div>
+        {/* Re-runs the same query server-side with a higher row cap, so it is a
+            link rather than a dump of the rows the table happens to be holding,
+            and carries the plan detail there is no room for in a badge. */}
+        <a className="btn" href={"/api/sites/export?" + params.toString()} download>
+          Export CSV
+        </a>
       </div>
 
       {stats && (
@@ -546,6 +559,18 @@ function SitesInner() {
                           {s.planStatus === "canceled" ? "cancelled" : s.planStatus}
                         </span>
                       ) : null}
+                      {/* The billing window this site's subscription is in. Blank
+                          on free sites and on migrated rows Stripe never gave a
+                          period for, rather than a made-up range. */}
+                      {formatPeriod(s.planPeriodStart, s.planPeriodEnd) && (
+                        <div
+                          className="muted"
+                          style={{ fontSize: 12, marginTop: 3 }}
+                          title="Billing period. Usage allowances reset on the 1st of the calendar month, not on this date."
+                        >
+                          {formatPeriod(s.planPeriodStart, s.planPeriodEnd)}
+                        </div>
+                      )}
                     </td>
                     <td>
                       {isBannerLive(s) ? (

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthed } from "@/lib/auth";
 import { workerFetch } from "@/lib/worker";
+import { Column, toCsv, csvHeaders } from "@/lib/csv";
 
 export const runtime = "edge";
 
@@ -13,9 +14,7 @@ export const runtime = "edge";
  */
 const EXPORT_LIMIT = 10000;
 
-type Cell = string | number | null | undefined;
-
-const COLUMNS: Array<[string, (r: ScanRow) => Cell]> = [
+const COLUMNS: Column<ScanRow>[] = [
   ["Submitted at", (r) => r.submittedAt],
   ["URL submitted", (r) => r.submittedUrl],
   ["Domain", (r) => r.siteUrl],
@@ -54,18 +53,6 @@ interface ScanRow {
   stagingKind?: string | null;
 }
 
-/**
- * One CSV field. Everything is quoted rather than only the fields that need it —
- * cheaper to read than the alternative, and immune to a value that gains a comma
- * later. The leading apostrophe on =, +, - and @ is deliberate: these are strings
- * a stranger typed into a public form, and Excel executes them as formulas.
- */
-function cell(value: Cell): string {
-  const s = value === null || value === undefined ? "" : String(value);
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
-
 export async function GET(req: NextRequest) {
   if (!(await isAuthed())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -87,25 +74,13 @@ export async function GET(req: NextRequest) {
   }
 
   const rows: ScanRow[] = r.data?.events ?? [];
-  const lines = [
-    COLUMNS.map(([header]) => cell(header)).join(","),
-    ...rows.map((row) => COLUMNS.map(([, read]) => cell(read(row))).join(",")),
-  ];
-  if (rows.length >= EXPORT_LIMIT) {
-    lines.push(cell(`Truncated at ${EXPORT_LIMIT} rows — narrow the filters to export the rest.`));
-  }
+  const csv = toCsv(
+    COLUMNS,
+    rows,
+    rows.length >= EXPORT_LIMIT
+      ? `Truncated at ${EXPORT_LIMIT} rows — narrow the filters to export the rest.`
+      : undefined
+  );
 
-  // \r\n and the BOM are for Excel: without the BOM it mis-decodes non-ASCII
-  // domains, which is exactly the kind of row you'd be exporting to look at.
-  const csv = "﻿" + lines.join("\r\n") + "\r\n";
-  const stamp = new Date().toISOString().slice(0, 10);
-
-  return new NextResponse(csv, {
-    status: 200,
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="cookie-checker-scans-${stamp}.csv"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return new NextResponse(csv, { status: 200, headers: csvHeaders("cookie-checker-scans") });
 }
