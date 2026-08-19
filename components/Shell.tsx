@@ -51,6 +51,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/users") ? "active" : ""}`} href="/users">
           ◉ Users
         </Link>
+        <Link className={`nav-link ${isActive("/agencies") ? "active" : ""}`} href="/agencies">
+          ◈ Agencies
+        </Link>
         <Link className={`nav-link ${isActive("/sites") ? "active" : ""}`} href="/sites">
           ⬡ Domain Activated Sites
         </Link>

@@ -14,6 +14,7 @@ import SiteAltDomains from "@/components/SiteAltDomains";
 import { SiteJumps } from "@/components/CrossLink";
 import SubscriptionEditModal from "@/components/SubscriptionEditModal";
 import { formatPeriod, renewsIn } from "@/lib/period";
+import TagAgencyModal from "@/components/TagAgencyModal";
 
 interface SiteRow {
   id: string; name: string; domain: string; customDomain: string | null; stagingUrl: string | null;
@@ -45,8 +46,17 @@ interface Scan {
   purpose: string | null; claimedAt: string | null; scanDate: string | null;
   emailedAt: string | null; grade: string | null; totalCookies: number | null;
 }
+/**
+ * The agency tag, when this account has one. Null for almost every user —
+ * an agency is a tag ON a user account, not a separate kind of record.
+ */
+interface AgencyTag {
+  id: string; name: string | null; taggedAt: string; status: string;
+  sitesAfter: number; sitesBefore: number; payingSitesAfter: number;
+}
 interface Detail {
   id: string; email: string; billingEmail: string | null; name: string | null; isLegacy: number;
+  agency?: AgencyTag | null;
   scans: Scan[];
   createdAt: string | null; updatedAt: string | null;
   orgCount: number; siteCount: number; platforms: string[];
@@ -84,6 +94,7 @@ export default function UserDetailPage() {
   const [orgName, setOrgName] = useState("");
   const [savingOrg, setSavingOrg] = useState(false);
   const [editingSite, setEditingSite] = useState<SiteRow | null>(null);
+  const [tagging, setTagging] = useState(false);
   const [editingSub, setEditingSub] = useState<Sub | null>(null);
 
   // delete-user state
@@ -259,12 +270,33 @@ export default function UserDetailPage() {
                 legacy
               </span>
             ) : null}
+            {/* Only shown while the relationship is running; an ended one is
+                still on the Agencies page under "Ended", where its dates are. */}
+            {detail.agency && detail.agency.status === "active" ? (
+              <span
+                className="badge ok"
+                style={{ marginLeft: 10, verticalAlign: "middle" }}
+                title={`Agency since ${fmt(detail.agency.taggedAt)} — ${detail.agency.sitesAfter} site(s) counting, ${detail.agency.sitesBefore} predating the tag`}
+              >
+                agency
+              </span>
+            ) : null}
           </h1>
           <p className="mono">{detail.id}</p>
         </div>
         {canManage && (
           <div className="chip-row">
             {!editing && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
+            {/* Tagging from here is the common path — you are usually looking at
+                the account when you decide. An already-tagged one links to its
+                page instead, where the date and the site split live. */}
+            {detail.agency && detail.agency.status === "active" ? (
+              <button className="btn" onClick={() => router.push(`/agencies/${detail.agency!.id}`)}>
+                Agency ({detail.agency.sitesAfter} site{detail.agency.sitesAfter === 1 ? "" : "s"})
+              </button>
+            ) : (
+              <button className="btn" onClick={() => setTagging(true)}>Tag as agency</button>
+            )}
             <button className="btn danger" onClick={() => setShowDelete(true)}>Delete everywhere</button>
           </div>
         )}
@@ -602,6 +634,19 @@ export default function UserDetailPage() {
           onClose={() => setEditingSite(null)}
           onSaved={async (msg) => {
             setEditingSite(null);
+            setError("");
+            setNotice(msg);
+            await load();
+          }}
+        />
+      )}
+
+      {tagging && (
+        <TagAgencyModal
+          presetUser={{ id: detail.id, email: detail.email, name: detail.name }}
+          onClose={() => setTagging(false)}
+          onSaved={async (msg) => {
+            setTagging(false);
             setError("");
             setNotice(msg);
             await load();
