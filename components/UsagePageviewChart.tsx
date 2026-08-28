@@ -27,6 +27,12 @@ export interface PageviewChartRow {
   /** month -> day -> count, e.g. {"2026-08": {"01": 412}}. null = no daily history. */
   pageviewsDaily?: Record<string, Record<string, number>> | null;
   pageviewsDailyBlocked?: Record<string, Record<string, number>> | null;
+  /**
+   * This site's quota month, when the page asked for one. Each row's differs, which is
+   * why the window travels on the row rather than as one prop for the whole chart.
+   */
+  quotaFrom?: string | null;
+  quotaTo?: string | null;
 }
 
 export function num(n: number) {
@@ -74,80 +80,150 @@ export function monthLabel(ym: string) {
 /* Daily breakdown for one site                                        */
 /* ------------------------------------------------------------------ */
 
+/** UTC 'YYYY-MM-DD' + n days. */
+function addDays(ymd: string, n: number) {
+  return new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** "2026-08" → "Aug". */
+function monthShort(ym: string) {
+  return monthLabel(ym).split(" ")[0].slice(0, 3);
+}
+
+/** "2026-08-10" → "10 Aug 2026", for the window header. */
+function dateLabel(ymd: string) {
+  return `${Number(ymd.slice(8, 10))} ${monthShort(ymd.slice(0, 7))} ${ymd.slice(0, 4)}`;
+}
+
 /**
- * Stacked columns, one per day of the month. Two series, not a per-day status:
- * colouring every column with the site's overall state would claim the site was
- * already over its cap on the 1st. "Counted" and "served past the cap" is what
- * actually varies by day, and the seam is the day the allowance ran out.
+ * Stacked columns, one per day. Two series, not a per-day status: colouring every
+ * column with the site's overall state would claim the site was already over its cap
+ * on the first day. "Counted" and "served past the cap" is what actually varies by
+ * day, and the seam is the day the allowance ran out.
+ *
+ * Plots either a whole calendar month (`monthKey`) or an explicit window (`from`/`to`).
+ * The window form is what a quota month needs: it opens on the customer's payment or
+ * creation day and runs into the next calendar month, so it cannot be expressed as a
+ * month key. Day numbers restart mid-chart when it crosses the boundary, so the 1st of
+ * each month is labelled with its name to mark the seam.
  */
 export function DailyBreakdown({
   row,
   monthKey,
+  from,
+  to,
 }: {
   row: PageviewChartRow;
   monthKey: string;
+  from?: string | null;
+  to?: string | null;
 }) {
-  const counted = row.pageviewsDaily?.[monthKey] ?? null;
-  const blocked = row.pageviewsDailyBlocked?.[monthKey] ?? null;
+  const windowed = Boolean(from && to);
+
+  // Every month the chart touches. One for a month key, one or two for a window.
+  const touchedMonths = useMemo(() => {
+    if (!windowed) return [monthKey];
+    const out: string[] = [];
+    for (let d = from as string; d <= (to as string); d = addDays(d, 1)) {
+      const m = d.slice(0, 7);
+      if (out[out.length - 1] !== m) out.push(m);
+    }
+    return out;
+  }, [windowed, monthKey, from, to]);
 
   // null (column absent / site predates it) is NOT the same as an empty object
   // (the month is being tracked and simply had no traffic).
-  const hasHistory = counted !== null || blocked !== null;
+  const hasHistory = touchedMonths.some(
+    (m) => (row.pageviewsDaily?.[m] ?? null) !== null || (row.pageviewsDailyBlocked?.[m] ?? null) !== null
+  );
+
+  const counted = row.pageviewsDaily ?? null;
+  const blocked = row.pageviewsDailyBlocked ?? null;
 
   const model = useMemo(() => {
-    const total = daysInMonth(monthKey);
     const todayUtc = new Date().toISOString().slice(0, 10);
-    const isCurrentMonth = monthKey === todayUtc.slice(0, 7);
-    // Stop at today in the current month: days that have not happened yet are not
-    // "zero traffic", and a chart that is two-thirds empty reads as a collapse.
-    const lastDay = isCurrentMonth ? Number(todayUtc.slice(8, 10)) : total;
 
-    const days = Array.from({ length: lastDay }, (_, i) => {
-      const key = String(i + 1).padStart(2, "0");
-      const c = Number(counted?.[key] ?? 0);
-      const b = Number(blocked?.[key] ?? 0);
-      return { day: i + 1, key, counted: c, blocked: b, total: c + b };
-    });
+    // Stop at today: days that have not happened yet are not "zero traffic", and a
+    // chart that is two-thirds empty reads as a collapse rather than as a month in
+    // progress. Applies to both forms — a quota month runs into the future too.
+    const start = windowed ? (from as string) : `${monthKey}-01`;
+    const hardEnd = windowed
+      ? (to as string)
+      : `${monthKey}-${String(daysInMonth(monthKey)).padStart(2, "0")}`;
+    const end = hardEnd > todayUtc ? todayUtc : hardEnd;
+    const inProgress = hardEnd > todayUtc;
 
-    const peak = days.reduce((a, d) => (d.total > a.total ? d : a), days[0] ?? { day: 0, total: 0, counted: 0, blocked: 0, key: "" });
+    const days: {
+      key: string; day: number; month: string; label: string; full: string;
+      counted: number; blocked: number; total: number;
+    }[] = [];
+    for (let d = start; d <= end; d = addDays(d, 1)) {
+      const month = d.slice(0, 7);
+      const dd = d.slice(8, 10);
+      const day = Number(dd);
+      const c = Number(counted?.[month]?.[dd] ?? 0);
+      const b = Number(blocked?.[month]?.[dd] ?? 0);
+      days.push({
+        key: d,
+        day,
+        month,
+        // The 1st carries its month name so a window's boundary is visible.
+        label: day === 1 ? `1 ${monthShort(month)}` : String(day),
+        full: `${day} ${monthLabel(month)}`,
+        counted: c,
+        blocked: b,
+        total: c + b,
+      });
+    }
+
+    const empty = { key: "", day: 0, month: "", label: "", full: "", counted: 0, blocked: 0, total: 0 };
+    const peak = days.reduce((a, d) => (d.total > a.total ? d : a), days[0] ?? empty);
     const sumCounted = days.reduce((s, d) => s + d.counted, 0);
     const sumBlocked = days.reduce((s, d) => s + d.blocked, 0);
     const yMax = niceMax(Math.max(...days.map((d) => d.total), 1));
+    const spanDays =
+      Math.round((Date.parse(`${hardEnd}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1;
 
-    return { days, peak, sumCounted, sumBlocked, yMax, total, lastDay, isCurrentMonth };
-  }, [counted, blocked, monthKey]);
+    return { days, peak, sumCounted, sumBlocked, yMax, spanDays, inProgress, start, hardEnd };
+  }, [counted, blocked, monthKey, windowed, from, to]);
+
+  const spanLabel = windowed
+    ? `${dateLabel(from as string)} – ${dateLabel(to as string)}`
+    : monthLabel(monthKey);
 
   if (!hasHistory) {
     return (
       <div className="uchart-daily empty-daily">
-        No daily history for {monthLabel(monthKey)} — this site has only a monthly total.
-        Per-day figures cannot be backfilled, so they start from the day daily tracking
-        was switched on.
+        No daily history for {spanLabel} — this site has only monthly totals. Per-day
+        figures cannot be backfilled, so they start from the day daily tracking was
+        switched on.
       </div>
     );
   }
 
-  const { days, peak, sumCounted, sumBlocked, yMax, isCurrentMonth, lastDay, total } = model;
+  const { days, peak, sumCounted, sumBlocked, yMax, spanDays, inProgress } = model;
 
   if (sumCounted + sumBlocked === 0) {
     return (
       <div className="uchart-daily empty-daily">
-        No pageviews recorded on any day of {monthLabel(monthKey)}.
+        No pageviews recorded on any day of {spanLabel}.
       </div>
     );
   }
 
   const yTicks = [yMax, yMax / 2, 0];
-  // Label the ends plus every 5th day, so 28–31 columns don't collide.
-  const labelled = (d: number) => d === 1 || d === lastDay || d % 5 === 0;
+  // Label the ends, every 5th column, and the 1st of any month, so ~31 columns don't
+  // collide but a window's month boundary is never unlabelled.
+  const labelled = (i: number) =>
+    i === 0 || i === days.length - 1 || days[i].day === 1 || days[i].day % 5 === 0;
 
   return (
     <div className="uchart-daily">
       <div className="uchart-daily-head">
         <div>
-          <b>{monthLabel(monthKey)}</b>{" "}
+          <b>{spanLabel}</b>{" "}
           <span className="muted">
-            {isCurrentMonth ? `day 1–${lastDay} of ${total}` : `${total} days`}
+            {inProgress ? `day 1–${days.length} of ${spanDays}` : `${spanDays} days`}
           </span>
         </div>
         <div className="uchart-daily-legend">
@@ -157,7 +233,7 @@ export function DailyBreakdown({
           )}
           {/* Direct-labelled selectively: the peak, not every column. */}
           <span className="muted">
-            peak {peak.day} {monthLabel(monthKey).split(" ")[0]} · {num(peak.total)}
+            peak {peak.day} {monthShort(peak.month)} · {num(peak.total)}
           </span>
         </div>
       </div>
@@ -174,7 +250,7 @@ export function DailyBreakdown({
             {yTicks.map((_, i) => <div key={i} className="uchart-gridline-h" />)}
           </div>
 
-          {days.map((d) => {
+          {days.map((d, i) => {
             const cH = (d.counted / yMax) * 100;
             const bH = (d.blocked / yMax) * 100;
             return (
@@ -182,7 +258,7 @@ export function DailyBreakdown({
                 className="uchart-daily-col"
                 key={d.key}
                 tabIndex={0}
-                aria-label={`${d.day} ${monthLabel(monthKey)}: ${num(d.counted)} counted${d.blocked > 0 ? `, ${num(d.blocked)} past the cap` : ""}`}
+                aria-label={`${d.full}: ${num(d.counted)} counted${d.blocked > 0 ? `, ${num(d.blocked)} past the cap` : ""}`}
               >
                 <div className="uchart-daily-stack">
                   {bH > 0 && (
@@ -198,10 +274,10 @@ export function DailyBreakdown({
                     />
                   )}
                 </div>
-                <div className={`uchart-daily-x${labelled(d.day) ? "" : " hide"}`}>{d.day}</div>
+                <div className={`uchart-daily-x${labelled(i) ? "" : " hide"}`}>{d.label}</div>
 
                 <div className="uchart-tip uchart-tip-day" role="tooltip">
-                  <b>{d.day} {monthLabel(monthKey)}</b>
+                  <b>{d.full}</b>
                   <div>{num(d.counted)} counted</div>
                   {d.blocked > 0 && (
                     <div className="uchart-tip-blocked">+{num(d.blocked)} past the cap</div>
@@ -232,8 +308,16 @@ export default function UsagePageviewChart({
   limitsApplicable,
   months,
   refreshing = false,
+  windowed = false,
 }: {
   rows: PageviewChartRow[];
+  /**
+   * True in quota-month mode, where each row's day-by-day breakdown opens on that
+   * site's own window. The rows carry a window in either mode — the worker computes
+   * it always — so without this flag calendar mode would quietly plot quota windows
+   * under totals that are calendar months.
+   */
+  windowed?: boolean;
   /** Allowances are monthly — when the range isn't one month, limits and status are meaningless. */
   limitsApplicable: boolean;
   /** The YYYY-MM buckets the range covers; the last one is the month drilled into. */
@@ -417,7 +501,18 @@ export default function UsagePageviewChart({
                     )}
                   </div>
 
-                  {open && <DailyBreakdown row={r} monthKey={monthKey} />}
+                  {/* Each row carries its own window in quota-month mode, so the
+                      breakdown opens on that site's dates rather than on the calendar
+                      month the rest of the chart is bucketed by. Falls back to the
+                      month key when the page is in calendar mode. */}
+                  {open && (
+                    <DailyBreakdown
+                      row={r}
+                      monthKey={monthKey}
+                      from={windowed ? r.quotaFrom : null}
+                      to={windowed ? r.quotaTo : null}
+                    />
+                  )}
                 </div>
               );
             })}

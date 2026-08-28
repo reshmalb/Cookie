@@ -57,6 +57,24 @@ interface UsageRow extends PageviewChartRow {
   planPeriodStart?: string | null;
   planPeriodEnd?: string | null;
   planInterval?: string | null;
+  /**
+   * The site's quota month — the customer's payment day, or the site's creation date
+   * when there is no subscription. Sent in both window modes, so it is available here
+   * even though this page counts by calendar month.
+   */
+  quotaFrom?: string | null;
+  quotaTo?: string | null;
+  quotaAnchorDate?: string | null;
+  quotaAnchorSource?: "payment" | "install" | null;
+}
+
+/** "2026-08-10" → "10 Aug 2026". Parsed as parts to avoid a UTC/local shift. */
+function qDay(ymd: string) {
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  return isNaN(dt.getTime())
+    ? ymd
+    : dt.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
 interface Payload {
@@ -161,7 +179,8 @@ function MonthlyHistory({
     <div className="card uchart">
       <div className="uchart-head">
         <div className="uchart-sub">
-          Monthly totals — select a month to change the day-by-day chart above.
+          Monthly totals by calendar month — select one to point the day-by-day chart at
+          it instead of the quota month.
         </div>
         <div className="uchart-daily-legend">
           <span className="uchart-key"><i className="uchart-sw counted" />counted</span>
@@ -227,8 +246,14 @@ function DetailInner() {
   const search = useSearchParams();
   const siteId = String(routeParams?.id || "");
 
-  // Current month — the only window the monthly allowance is comparable against.
-  const current = useCachedFetch<Payload>(`/api/usage?search=${encodeURIComponent(siteId)}`);
+  // The customer's own quota month — from their payment day, or the site's creation
+  // date when there is no subscription. Asked for explicitly rather than defaulting to
+  // the calendar month, because that is the window this page is about: a customer
+  // billed on the 10th is a third of the way through their allowance on the 20th, not
+  // two thirds. The worker returns the window it used on every row.
+  const current = useCachedFetch<Payload>(
+    `/api/usage?search=${encodeURIComponent(siteId)}&window=anniversary`
+  );
   // Twelve months back, for the history charts. Limits come back null here by design.
   const histFrom = `${monthsAgo(11)}-01`;
   const histTo = new Date().toISOString().slice(0, 10);
@@ -333,7 +358,7 @@ function DetailInner() {
 
       <div className="stat-strip">
         <Stat
-          label="Pageviews this month"
+          label="Pageviews this quota month"
           value={num(row.pageviewsUsed)}
           hint={row.pageviewsLimit ? `of ${num(row.pageviewsLimit)} allowed` : "no allowance on this plan"}
           tone={row.pageviewsOver ? "--on-red" : undefined}
@@ -350,14 +375,19 @@ function DetailInner() {
           hint="counted + refused"
         />
         <Stat
-          label="Scans this month"
+          label="Scans this quota month"
           value={num(row.scansUsed)}
           hint={row.scansLimit ? `of ${num(row.scansLimit)} allowed` : "no allowance on this plan"}
           tone={row.scansOver ? "--on-red" : undefined}
         />
       </div>
 
-      <div className="section-title">Allowances — {monthLabel(shownMonth)}</div>
+      <div className="section-title">
+        Allowances —{" "}
+        {row.quotaFrom && row.quotaTo
+          ? `${qDay(row.quotaFrom)} – ${qDay(row.quotaTo)}`
+          : monthLabel(shownMonth)}
+      </div>
       <div className="card">
         <div className="kv" style={{ gridTemplateColumns: "110px 1fr", gap: "14px 14px" }}>
           <div className="k">Pageviews</div>
@@ -373,8 +403,30 @@ function DetailInner() {
       </div>
 
       <div className="section-title">Day by day</div>
+      {/* Named above the chart because the window is the point: the bars start on the
+          customer's own day, not the 1st, and the dates are what makes that legible. */}
+      {row.quotaFrom && row.quotaTo && (
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+          <b>Quota month</b> {qDay(row.quotaFrom)} – {qDay(row.quotaTo)}
+          {row.quotaAnchorDate &&
+            ` — from the ${row.quotaAnchorSource === "payment" ? "payment" : "creation"} date, ${qDay(
+              String(row.quotaAnchorDate).slice(0, 10)
+            )}`}
+          . The live limit still resets on the 1st (UTC).
+        </div>
+      )}
       <div className="card uchart" style={{ padding: 14 }}>
-        <DailyBreakdown row={dailySource} monthKey={shownMonth} />
+        {/* The quota month is the default view. Picking a month in the 12-month chart
+            below switches to that calendar month instead — `month` is null until
+            someone does, which is what distinguishes the two.
+            Also falls back to the calendar month when no window could be derived: a
+            site with no subscription and no readable creation date. */}
+        <DailyBreakdown
+          row={dailySource}
+          monthKey={shownMonth}
+          from={month ? null : row.quotaFrom}
+          to={month ? null : row.quotaTo}
+        />
       </div>
 
       <div className="section-title">Last 12 months</div>

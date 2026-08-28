@@ -9,7 +9,6 @@ import SiteLink from "@/components/SiteLink";
 import { SiteJumps, BackLink } from "@/components/CrossLink";
 import MultiSelect from "@/components/MultiSelect";
 import SearchSuggest, { Suggestion } from "@/components/SearchSuggest";
-import DateRange, { monthPresets } from "@/components/DateRange";
 import EnvFilter from "@/components/EnvFilter";
 import UsagePageviewChart from "@/components/UsagePageviewChart";
 import { formatPeriod, periodProgress, renewsIn } from "@/lib/period";
@@ -53,6 +52,25 @@ interface UsageRow {
   pageviewsDaily: Record<string, Record<string, number>> | null;
   pageviewsDailyBlocked: Record<string, Record<string, number>> | null;
   scanLimitNotified: boolean;
+  /**
+   * This site's own quota month, anchored on the day it was installed
+   * (Site.createdAt) — sent only in `window=anniversary`. Null on a row whose
+   * createdAt could not be read, which renders as "—" rather than a guess.
+   */
+  siteCreatedAt?: string | null;
+  quotaFrom?: string | null;
+  quotaTo?: string | null;
+  quotaRenewsOn?: string | null;
+  quotaAnchorDay?: number | null;
+  /** Which date the window was built from — the payment day, or the site's creation. */
+  quotaAnchorSource?: "payment" | "install" | null;
+  quotaAnchorDate?: string | null;
+  /**
+   * False when this site's per-day history does not reach back across its whole
+   * window — pageviewsUsed then still holds the calendar-month figure, and the row
+   * has to say so instead of showing a total that is quietly short.
+   */
+  quotaPageviewsExact?: boolean | null;
 }
 
 interface UsagePayload {
@@ -63,6 +81,12 @@ interface UsagePayload {
   pageviewsAreWholeMonths?: boolean;
   /** True only for a range of exactly one whole month — see the worker. */
   limitsApplicable?: boolean;
+  /**
+   * Which window the rows are measured over. 'anniversary' means each row carries
+   * its own quota month and `from`/`to` above are only the span the queries covered.
+   * Absent from an older Worker deploy, which the page reads as 'calendar'.
+   */
+  window?: "calendar" | "anniversary";
   rows?: UsageRow[];
   totals?: {
     scans: number;
@@ -179,6 +203,48 @@ function PlanPeriod({ row }: { row: UsageRow }) {
   );
 }
 
+/**
+ * The site's own quota month — "10 Aug – 9 Sep 2026" — built from the day the
+ * customer's month turns over, with when it next does.
+ *
+ * Unlike Plan period this one IS the window the figures beside it are summed over,
+ * which is why it sits next to the meters rather than next to the plan. The anchor is
+ * named on the second line because it differs by row: a paying customer turns over on
+ * their payment day, a free one on the day the site was created.
+ */
+function QuotaMonth({ row }: { row: UsageRow }) {
+  if (!row.quotaFrom || !row.quotaTo) {
+    return (
+      <span
+        className="muted"
+        title="No payment date and no readable creation date, so no quota month can be derived for this site."
+      >
+        —
+      </span>
+    );
+  }
+
+  const rolls = row.quotaRenewsOn ? renewsIn(row.quotaRenewsOn) : "";
+  // A closed period rolled over in the past, and "rolls over 30 days ago" reads as a
+  // mistake rather than as history.
+  const closed = rolls.endsWith("ago");
+  const anchor = row.quotaAnchorDate ? String(row.quotaAnchorDate).slice(0, 10) : "";
+  const anchorNoun = row.quotaAnchorSource === "payment" ? "pays" : "created";
+
+  return (
+    <div>
+      <div>
+        {dayLabel(row.quotaFrom)} – {dayLabel(row.quotaTo)}
+      </div>
+      <div className="muted" style={{ fontSize: 12 }}>
+        {anchor && `${anchorNoun} ${dayLabel(anchor)}`}
+        {anchor && rolls && " · "}
+        {rolls && (closed ? `closed ${rolls}` : `rolls over ${rolls}`)}
+      </div>
+    </div>
+  );
+}
+
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="card">
@@ -272,20 +338,39 @@ function UsageInner() {
   const legacy = params.get("legacy") || "all";
   const audience = params.get("audience") || "all";
   const env = params.get("env") || "all";
+  // Whole quota months back: 0 the one in progress, 1 the one before it.
+  const period = params.get("period") || "0";
   const [search, setSearch] = useState(params.get("search") || "");
 
+  // Always the site's own quota month — from the customer's payment day, or the site's
+  // creation date when there is no subscription. Not a mode the operator has to find:
+  // an allowance that turns over on the 10th is simply what this page is about, and a
+  // calendar month would be the wrong window for every customer not billed on the 1st.
+  // The worker still accepts from/to, so a calendar range remains reachable by URL for
+  // the odd ad-hoc question; it is just not a control here.
+  const query = useMemo(() => {
+    const qs = new URLSearchParams(params.toString());
+    qs.set("window", "anniversary");
+    qs.delete("from");
+    qs.delete("to");
+    return qs.toString();
+  }, [params]);
+
   const { data, error, loading, refreshing, refresh } =
-    useCachedFetch<UsagePayload>("/api/usage?" + params.toString());
+    useCachedFetch<UsagePayload>("/api/usage?" + query);
 
   const rows = data?.rows ?? [];
   const totals = data?.totals ?? null;
   const months = data?.months ?? [];
-  // The worker resolves and echoes the effective window, so the labels below
-  // always describe what was actually queried rather than what was typed.
-  const shownFrom = data?.from || from;
-  const shownTo = data?.to || to;
   const limitsApplicable = data?.limitsApplicable ?? true;
-  const pageviewsAreWholeMonths = data?.pageviewsAreWholeMonths ?? false;
+  // Driven by what the worker actually answered, not by the URL — an older deploy
+  // that ignores `window` must not have its calendar figures labelled as quota months.
+  const anniversary = data?.window === "anniversary";
+  // Rows whose daily history does not cover their whole window keep the calendar-month
+  // figure; they are counted so the notice can name how many are affected.
+  const inexactRows = anniversary
+    ? rows.filter((r) => r.quotaPageviewsExact === false).length
+    : 0;
   const paged = usePaged(rows);
 
   const suggestions: Suggestion[] = useMemo(
@@ -308,11 +393,11 @@ function UsageInner() {
     router.push("/usage?" + qs.toString());
   }
 
-  /** from and to move together so the list is never fetched for a half-applied range. */
-  function setRange(nextFrom: string, nextTo: string) {
+  /** 0 is the default, so it stays out of the URL. */
+  function setPeriod(next: string) {
     const qs = new URLSearchParams(params.toString());
-    if (nextFrom) qs.set("from", nextFrom); else qs.delete("from");
-    if (nextTo) qs.set("to", nextTo); else qs.delete("to");
+    if (!next || next === "0") qs.delete("period");
+    else qs.set("period", next);
     router.push("/usage?" + qs.toString());
   }
 
@@ -339,15 +424,17 @@ function UsageInner() {
           <Stat
             label="Sites shown"
             value={num(rows.length)}
-            hint={`${dayLabel(shownFrom)} – ${dayLabel(shownTo)}`}
+            hint="each over its own quota month"
           />
-          <Stat label="Scans used" value={num(totals.scans)} hint="exact for this range" />
+          <Stat
+            label="Scans used"
+            value={num(totals.scans)}
+            hint="exact for every quota month"
+          />
           <Stat
             label="Pageviews used"
             value={num(totals.pageviews)}
-            hint={pageviewsAreWholeMonths
-              ? months.map(monthLabel).join(", ")
-              : "across the sites shown"}
+            hint="summed per site from daily history"
           />
           <Stat
             label={limitsApplicable ? "Over a limit" : "Limits"}
@@ -359,29 +446,58 @@ function UsageInner() {
         </div>
       )}
 
-      {/* Pageviews are stored per month only, so a range that doesn't start on the
-          1st and end on the last day returns more than the dates ask for. Saying
-          so beats printing a number that quietly disagrees with the picker. */}
-      {pageviewsAreWholeMonths && (
-        <div className="notice warn">
-          Pageviews are only counted per calendar month, so the pageview figures cover all of{" "}
-          <b>{months.map(monthLabel).join(", ")}</b> — not just {dayLabel(shownFrom)} –{" "}
-          {dayLabel(shownTo)}. Scan counts are exact for the dates chosen.
+
+      {/* The one thing an operator must not conclude from this view. The figures are
+          summed over each site's own anniversary window, but consent-manager still
+          enforces both allowances on the calendar month — so a site shown at 8,000 of
+          7,500 here may be nowhere near being cut off, and vice versa. */}
+      {anniversary && (
+        <div className="notice">
+          Each site is measured over its own <b>quota month</b> — from the day the customer
+          pays if they pay, or the day the site was created if they don&apos;t. Someone billed
+          on the 10th reads 10 Aug – 9 Sep; a yearly plan still gets monthly windows on its
+          payment day. Scans are exact for every window; pageviews are summed from per-day
+          history.
+          {period !== "0" && (
+            <>
+              {" "}
+              Showing <b>{period === "1" ? "1 month" : `${period} months`} back</b> — sites
+              that did not exist that far back show no window.
+            </>
+          )}
+          <br />
+          <b>Reporting only:</b> the live limit in consent-manager still resets on the 1st
+          (UTC), so these totals are not what the allowance gate is currently counting.
+          {inexactRows > 0 && (
+            <>
+              {" "}
+              {num(inexactRows)} {inexactRows === 1 ? "site has" : "sites have"} no per-day
+              history reaching back across the whole window — those rows still show their
+              calendar-month pageview figure, marked <b>≈</b>.
+            </>
+          )}
         </div>
       )}
 
-      {!limitsApplicable && (
-        <div className="notice warn">
-          Plan allowances are monthly, so they can&apos;t be compared against this range. Limit
-          columns, the over/near filters and the over-limit counters are hidden — use
-          <b> This month</b> (the month so far) or <b>Last month</b> (a complete month) to see them.
-        </div>
-      )}
 
       {/* Every filter is shown, as before — `compact` only shrinks the controls so
           eight of them fit on one line instead of wrapping onto a second. */}
       <div className="filter-bar">
-        <DateRange from={shownFrom} to={shownTo} onChange={setRange} presets={monthPresets()} />
+        {/* Quota months are per site, so they can only be stepped through by offset —
+            there is no single "August" when one customer's month runs 10 Aug – 9 Sep
+            and the next runs 24 Aug – 23 Sep. Each row prints the dates it landed on. */}
+        <select
+          className="select"
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+          title="Each site's allowance month runs from its own payment or creation date. Step back to see months that have closed — the Quota month column shows the exact window per row."
+        >
+          <option value="0">Current quota month</option>
+          <option value="1">1 month back</option>
+          {Array.from({ length: 10 }, (_, i) => i + 2).map((n) => (
+            <option key={n} value={String(n)}>{n} months back</option>
+          ))}
+        </select>
         <select className="select" value={state} onChange={(e) => setParam("state", e.target.value)}>
           {STATE_OPTIONS.map((o) => (
             <option
@@ -448,7 +564,7 @@ function UsageInner() {
         <div className="loading-block"><span className="spinner" /> Loading usage…</div>
       ) : rows.length === 0 ? (
         <div className="card empty">
-          No sites match these filters for {dayLabel(shownFrom)} – {dayLabel(shownTo)}.
+          No sites match these filters{period !== "0" && ` ${period} month${period === "1" ? "" : "s"} back`}.
         <div style={{ marginTop: 10 }}><BackLink /></div>
         </div>
       ) : (
@@ -460,6 +576,7 @@ function UsageInner() {
             limitsApplicable={limitsApplicable}
             months={months}
             refreshing={refreshing}
+            windowed={anniversary}
           />
 
           <div className="section-title">Per-site usage</div>
@@ -468,10 +585,22 @@ function UsageInner() {
               natural mistake once a period is on screen, and it is wrong by up to
               a month. */}
           <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
-            <b>Plan period</b> is when the customer is billed. The allowance runs on the
-            calendar month instead — scans and pageviews reset on the 1st (UTC) whatever
-            day the plan renews, so the bars below are this month&apos;s usage, not this
-            billing period&apos;s.
+            {anniversary ? (
+              <>
+                <b>Plan period</b> is when the customer is billed. <b>Quota month</b> is the
+                window the bars are summed over — anchored on that payment day, or on the
+                site&apos;s creation date when there is no subscription. Neither is what the
+                live limit runs on: consent-manager still resets scans and pageviews on the
+                1st (UTC).
+              </>
+            ) : (
+              <>
+                <b>Plan period</b> is when the customer is billed. The allowance runs on the
+                calendar month instead — scans and pageviews reset on the 1st (UTC) whatever
+                day the plan renews, so the bars below are this month&apos;s usage, not this
+                billing period&apos;s.
+              </>
+            )}
           </div>
           <Pager {...paged} noun="site" onPage={paged.setPage} />
           <div className="table-wrap">
@@ -488,6 +617,14 @@ function UsageInner() {
                     Plan period
                   </th>
                   <th>Platform</th>
+                  {anniversary && (
+                    <th
+                      style={{ minWidth: 170 }}
+                      title="This site's own allowance window — from the customer's payment day, or the site's creation date when there is no subscription. The figures to the right are summed over it, but the live limit in consent-manager still resets on the 1st (UTC)."
+                    >
+                      Quota month
+                    </th>
+                  )}
                   <th style={{ minWidth: 190 }}>Scans</th>
                   <th style={{ minWidth: 190 }}>Pageviews</th>
                   <th>Limit status</th>
@@ -533,6 +670,7 @@ function UsageInner() {
                     <td><span className={`badge plan-${r.plan}`}>{r.plan}</span></td>
                     <td><PlanPeriod row={r} /></td>
                     <td><span className={`badge ${r.platform}`}>{r.rawPlatform || r.platform}</span></td>
+                    {anniversary && <td><QuotaMonth row={r} /></td>}
                     <td>
                       <Meter used={r.scansUsed} limit={r.scansLimit} pct={r.scansPct} over={r.scansOver} />
                     </td>
@@ -544,6 +682,18 @@ function UsageInner() {
                         over={r.pageviewsOver}
                         blocked={r.pageviewsBlocked}
                       />
+                      {/* This row's daily history does not span its window, so the
+                          figure above is still the calendar month's. Marked rather
+                          than hidden — the count is real, the window is not. */}
+                      {r.quotaPageviewsExact === false && (
+                        <div
+                          className="muted"
+                          style={{ fontSize: 12 }}
+                          title="No per-day history across this site's whole quota month — showing the calendar-month figure instead."
+                        >
+                          ≈ calendar month
+                        </div>
+                      )}
                     </td>
                     <td>
                       <span className="chip-row">

@@ -1,15 +1,57 @@
+npm warn config optional Use `--omit=optional` to exclude optional dependencies, or
+npm warn config `--include=optional` to include them.
+npm warn config
+npm warn config       Default value does install optional deps unless otherwise omitted.
+
+> consentbit-admin-dashboard@0.1.0 dev
+> next dev -p 4000
+
    ▲ Next.js 15.5.2
    - Local:        http://localhost:4000
-   - Network:      http://192.168.0.103:4000
+   - Network:      http://192.168.1.36:4000
    - Environments: .env.local
 
  ✓ Starting...
- ✓ Ready in 1444ms
- ✓ Compiled /middleware in 335ms (114 modules)
- ○ Compiling /api/login ...
- ✓ Compiled /api/login in 3.2s (520 modules)
- POST /api/login 200 in 3539ms
+ ✓ Ready in 2.6s
+ ○ Compiling /middleware ...
+ ✓ Compiled /middleware in 732ms (115 modules)
+ ○ Compiling / ...
+ ✓ Compiled / in 9.7s (610 modules)
+ GET / 200 in 11523ms
+ ○ Compiling /api/notifications ...
+ ✓ Compiled /api/notifications in 2.6s (564 modules)
+ GET /api/session 200 in 3779ms
+ GET /api/stats 200 in 5492ms
+ GET /api/notifications?status=unread&limit=1 200 in 5595ms
+ ○ Compiling /agencies ...
+ ✓ Compiled /agencies in 1419ms (608 modules)
+ GET /agencies 200 in 1966ms
+ GET /agencies 200 in 146ms
+ GET /api/session 200 in 476ms
+ ○ Compiling /api/agencies ...
+ ✓ Compiled /api/agencies in 1028ms (568 modules)
+ GET /api/notifications?status=unread&limit=1 200 in 2443ms
+ GET /api/session 200 in 466ms
+ GET /api/agencies? 200 in 3602ms
+ GET /api/session 200 in 52ms
+ GET /api/session 200 in 40ms
+ GET /api/notifications?status=unread&limit=1 200 in 1592ms
+ GET /api/agencies? 200 in 1199ms
+ ○ Compiling /users ...
+ ✓ Compiled /users in 1798ms (631 modules)
+ GET /agencies 200 in 1181ms
+ GET /users 200 in 2207ms
+ ○ Compiling /sites ...
+ ✓ Compiled /sites in 1720ms (646 modules)
+ GET /users 200 in 1167ms
+ GET /sites 200 in 2078ms
+ GET /api/session 200 in 244ms
  ○ Compiling /api/users ...
- ✓ Compiled /api/users in 2s (524 modules)
- GET /api/users?platform=webflow 200 in 2572ms
-[?25h
+ ✓ Compiled /api/users in 777ms (587 modules)
+ GET /api/session 200 in 287ms
+ GET /api/notifications?status=unread&limit=1 200 in 2007ms
+ GET /api/session 200 in 60ms
+ GET /api/session 200 in 47ms
+ GET /api/users? 200 in 2831ms
+ GET /api/notifications?status=unread&limit=1 200 in 1307ms
+ GET /api/users? 200 in 1119ms
