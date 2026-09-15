@@ -85,6 +85,8 @@ export default function BannerSweepPanel({ onFinished }: { onFinished?: () => vo
   const wasRunning = useRef<string | null>(null);
 
   const load = useCallback(async () => {
+    // Admin-only panel: viewers never fetch the run state (the API refuses them too).
+    if (!canManage) return;
     try {
       const res = await fetch("/api/banner-sweep");
       const j = (await res.json()) as SweepState;
@@ -94,7 +96,7 @@ export default function BannerSweepPanel({ onFinished }: { onFinished?: () => vo
     } catch (e: any) {
       setError(e?.message || "Could not load sweep status");
     }
-  }, []);
+  }, [canManage]);
 
   useEffect(() => {
     load();
@@ -144,6 +146,10 @@ export default function BannerSweepPanel({ onFinished }: { onFinished?: () => vo
       setBusy("");
     }
   }
+
+  // Hidden entirely for anyone but an admin — not just disabled buttons. Also
+  // covers the moment before the role has loaded, so a viewer never sees it flash.
+  if (!canManage) return null;
 
   const cur = state?.current ?? null;
   const last = state?.history?.[0] ?? null;

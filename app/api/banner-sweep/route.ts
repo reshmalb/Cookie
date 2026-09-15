@@ -4,11 +4,14 @@ import { workerFetch } from "@/lib/worker";
 
 export const runtime = "edge";
 
-// GET /api/banner-sweep → progress of the scheduled banner re-check. Read-only
-// and polled by the panel on the Sites page, so viewers may call it.
+// GET /api/banner-sweep → progress of the scheduled banner re-check, polled by the
+// panel on the Sites page. Admin-only: the panel is hidden from viewers entirely.
 export async function GET(req: NextRequest) {
   if (!(await isAuthed())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!(await isAdmin())) {
+    return NextResponse.json({ error: "Forbidden — admin role required" }, { status: 403 });
   }
   const r = await workerFetch("/api/admin/dashboard/banner-sweep", {
     query: { history: req.nextUrl.searchParams.get("history") || undefined },

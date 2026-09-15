@@ -589,20 +589,19 @@ function SitesInner() {
                           {/* On-demand version of the scheduled sweep, for one
                               row. Admin-only for the same reason the sweep is:
                               it writes the banner status and makes an outbound
-                              request to the customer's site. */}
-                          <button
-                            className="btn"
-                            style={{ padding: "3px 9px", fontSize: 12 }}
-                            disabled={!canManage || checking !== null}
-                            title={
-                              canManage
-                                ? "Fetch this site now and re-check whether the banner script is on it"
-                                : "Admin role required"
-                            }
-                            onClick={() => checkOne(s)}
-                          >
-                            {checking === s.id ? <span className="spinner" /> : "Check"}
-                          </button>
+                              request to the customer's site. Not rendered at all
+                              for viewers, matching the hidden sweep panel. */}
+                          {canManage && (
+                            <button
+                              className="btn"
+                              style={{ padding: "3px 9px", fontSize: 12 }}
+                              disabled={checking !== null}
+                              title="Fetch this site now and re-check whether the banner script is on it"
+                              onClick={() => checkOne(s)}
+                            >
+                              {checking === s.id ? <span className="spinner" /> : "Check"}
+                            </button>
+                          )}
                           <button
                             className="btn"
                             style={{ padding: "3px 9px", fontSize: 12 }}
