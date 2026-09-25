@@ -77,6 +77,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/conversions") ? "active" : ""}`} href="/conversions">
           ⇄ Plan conversions
         </Link>
+        <Link className={`nav-link ${isActive("/transactions") ? "active" : ""}`} href="/transactions">
+          ⟲ Transactions
+        </Link>
         {role === "admin" && (
           <Link className={`nav-link ${isActive("/activity") ? "active" : ""}`} href="/activity">
             ☰ Activity log

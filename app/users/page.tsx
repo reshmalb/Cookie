@@ -53,6 +53,13 @@ interface Sub {
   status: string;
   currentPeriodEnd: string | null;
   amountCents: number | null;
+  /**
+   * What Stripe last actually said. `status` above is our entitlement decision and
+   * deliberately flattens past_due to 'active', so this is the only way to see from
+   * the list that someone's payment is failing. Optional: older Worker deploys omit it.
+   */
+  stripeStatus?: string | null;
+  stripeStatusAt?: string | null;
 }
 interface Org {
   id: string;
@@ -263,9 +270,28 @@ function UserAccordion({ id }: { id: string }) {
             {org.subscriptions.length > 0 && (
               <div className="chip-row" style={{ marginBottom: 8 }}>
                 {org.subscriptions.map((s) => (
-                  <span key={s.id} className={`badge st-${s.status}`}>
-                    {s.planId || s.planType} · {s.interval} · {money(s.amountCents)}
-                    {s.currentPeriodEnd ? ` · until ${fmtDate(s.currentPeriodEnd)}` : ""}
+                  <span key={s.id} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                    <span className={`badge st-${s.status}`}>
+                      {s.planId || s.planType} · {s.interval} · {money(s.amountCents)}
+                      {s.currentPeriodEnd ? ` · until ${fmtDate(s.currentPeriodEnd)}` : ""}
+                    </span>
+                    {/* Only when Stripe disagrees with us. Agreement is the normal case and
+                        a second badge on every row would be noise — the point is to make
+                        disagreement impossible to miss from the list. */}
+                    {s.stripeStatus &&
+                     s.stripeStatus.toLowerCase() !== s.status.toLowerCase() ? (
+                      <span
+                        className={`badge st-${s.stripeStatus}`}
+                        title={
+                          `Stripe says "${s.stripeStatus}"` +
+                          (s.stripeStatusAt ? ` as of ${s.stripeStatusAt.slice(0, 10)}` : "") +
+                          `. Our status stays "${s.status}" on purpose: it decides whether the ` +
+                          `banner serves, and cutting someone off mid-retry is what dunning exists to avoid.`
+                        }
+                      >
+                        ⚠ Stripe: {s.stripeStatus}
+                      </span>
+                    ) : null}
                   </span>
                 ))}
               </div>

@@ -10,6 +10,7 @@ function labelFor(path: string) {
   if (path.startsWith("/archived-sites")) return "Archived sites";
   if (path.startsWith("/usage")) return "Usage & limits";
   if (path.startsWith("/conversions")) return "Plan conversions";
+  if (path.startsWith("/transactions")) return "Transactions";
   if (path.startsWith("/scans")) return "Cookie checker";
   if (path.startsWith("/notifications")) return "Notifications";
   return "where you were";

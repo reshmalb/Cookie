@@ -34,10 +34,20 @@ interface SiteRow {
 }
 interface Sub {
   id: string; stripeSubscriptionId: string | null; planId: string | null; planType: string;
+  /** Optional: an older Worker deploy doesn't send it. */
+  stripeCustomerId?: string | null;
   interval: string; status: string; currentPeriodEnd: string | null;
   /** Start of the billing window. Optional: an older Worker deploy sends only the end. */
   currentPeriodStart?: string | null;
   cancelAtPeriodEnd: number | null; amountCents: number | null; licenseKey: string | null;
+  /**
+   * What Stripe last actually said, as opposed to `status`, which is our entitlement
+   * decision. `status` deliberately flattens past_due to 'active' so a customer inside
+   * Stripe's retry window keeps their banner — so these two are the only way to see that
+   * a payment is failing. Optional: an older Worker deploy does not send them.
+   */
+  stripeStatus?: string | null;
+  stripeStatusAt?: string | null;
 }
 interface Org { id: string; name: string; createdAt: string | null; sites: SiteRow[]; subscriptions: Sub[]; }
 /** A cookie-checker scan this user claimed by verifying their email. */
@@ -508,7 +518,7 @@ export default function UserDetailPage() {
                     <thead>
                       <tr>
                         <th>Plan name</th><th>Billing type</th><th>Interval</th><th>Status</th>
-                        <th>Amount</th><th style={{ minWidth: 150 }}>Plan period</th><th>License</th>
+                        <th>Amount</th><th style={{ minWidth: 150 }}>Plan period</th><th>License</th><th>Stripe IDs</th>
                         {canManage && <th style={{ width: 60 }} />}
                       </tr>
                     </thead>
@@ -531,6 +541,24 @@ export default function UserDetailPage() {
                             {s.cancelAtPeriodEnd ? (
                               <span className="badge internal" style={{ marginLeft: 6 }}>ends at period</span>
                             ) : null}
+                            {/* Only shown when Stripe disagrees with us. Agreement is the
+                                normal case and a second identical badge on every row would
+                                just be noise — the point is to make disagreement obvious. */}
+                            {s.stripeStatus &&
+                             s.stripeStatus.toLowerCase() !== s.status.toLowerCase() ? (
+                              <span
+                                className={`badge st-${s.stripeStatus}`}
+                                style={{ marginLeft: 6 }}
+                                title={
+                                  `Stripe says "${s.stripeStatus}"` +
+                                  (s.stripeStatusAt ? ` as of ${s.stripeStatusAt.slice(0, 10)}` : "") +
+                                  `. Our status stays "${s.status}" on purpose: it decides whether the ` +
+                                  `banner serves, and cutting someone off mid-retry is what dunning exists to avoid.`
+                                }
+                              >
+                                ⚠ Stripe: {s.stripeStatus}
+                              </span>
+                            ) : null}
                           </td>
                           <td>{s.amountCents != null ? `$${(s.amountCents / 100).toFixed(2)}` : "—"}</td>
                           {/* The whole window, not just its end: "renews on the
@@ -540,14 +568,34 @@ export default function UserDetailPage() {
                               gave us no start — common on migrated rows. */}
                           <td className="muted">
                             {formatPeriod(s.currentPeriodStart, s.currentPeriodEnd) || "—"}
-                            {s.currentPeriodEnd && (
-                              <div style={{ fontSize: 12 }}>
-                                {s.cancelAtPeriodEnd || s.status === "canceled" ? "ends" : "renews"}{" "}
-                                {renewsIn(s.currentPeriodEnd)}
-                              </div>
-                            )}
+                            {s.currentPeriodEnd && (() => {
+                              // Stripe advances the period when it ISSUES the invoice, not
+                              // when the invoice is paid. So a failed renewal leaves a
+                              // future-looking period on a period nobody has paid for, and
+                              // "renews in 22 days" reads as healthy when the customer is
+                              // days from being cut off. Say what is actually true.
+                              const unpaid = ["past_due", "unpaid", "incomplete"]
+                                .includes(String(s.stripeStatus || "").toLowerCase());
+                              const ending = s.cancelAtPeriodEnd || s.status === "canceled";
+                              return (
+                                <div style={{ fontSize: 12 }}>
+                                  {unpaid ? (
+                                    <span title="Stripe raised an invoice for this period and the payment failed. The period looks current because Stripe advances it on invoicing, not on payment.">
+                                      unpaid period · ends
+                                    </span>
+                                  ) : ending ? "ends" : "renews"}{" "}
+                                  {renewsIn(s.currentPeriodEnd)}
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="mono">{s.licenseKey || "—"}</td>
+                          {/* Subscription + customer, so a row can be matched to Stripe
+                              without guessing — one customer can hold several of these. */}
+                          <td className="mono" style={{ fontSize: 11, whiteSpace: "nowrap" }}>
+                            {s.stripeSubscriptionId || <span className="muted">—</span>}
+                            {s.stripeCustomerId && <div className="muted">{s.stripeCustomerId}</div>}
+                          </td>
                           {canManage && (
                             <td>
                               <button
