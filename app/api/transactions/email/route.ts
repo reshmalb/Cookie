@@ -5,7 +5,7 @@ import { workerFetch } from "@/lib/worker";
 export const runtime = "edge";
 
 // POST /api/transactions/email → email a customer about a failed invoice.
-// The worker enforces admin-only and records every attempt.
+// Open to admins and viewers; the worker records every attempt and who sent it.
 export async function POST(req: NextRequest) {
   if (!(await isAuthed())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

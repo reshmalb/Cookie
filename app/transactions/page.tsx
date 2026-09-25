@@ -396,7 +396,7 @@ function TransactionsInner() {
                           {t.emails.lastAt && (
                             <div className="muted" style={{ fontSize: 11 }}>last {fmtDay(t.emails.lastAt)}</div>
                           )}
-                          {role === "admin" && (
+                          {role && (
                             <button
                               className="btn"
                               style={{ marginTop: 4, padding: "3px 10px", fontSize: 12 }}
