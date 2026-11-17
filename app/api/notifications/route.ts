@@ -4,7 +4,7 @@ import { workerFetch } from "@/lib/worker";
 
 export const runtime = "edge";
 
-// GET /api/notifications?type=&status=&search=&from=&to=&limit=
+// GET /api/notifications?type=&status=&search=&from=&to=&limit=&audience=
 // Alerts raised by the backend — today, Stripe refunds and the subscriptions they
 // cancelled. Read-only, so viewers may load it like any other activity surface.
 export async function GET(req: NextRequest) {
@@ -20,6 +20,8 @@ export async function GET(req: NextRequest) {
       from: searchParams.get("from") || undefined,
       to: searchParams.get("to") || undefined,
       limit: searchParams.get("limit") || undefined,
+      // external (default) = customers, internal = the Test tab, everyone = both.
+      audience: searchParams.get("audience") || undefined,
     },
   });
   return NextResponse.json(r.data, { status: r.status });

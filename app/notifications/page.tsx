@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import Shell from "@/components/Shell";
 import Pager, { usePaged } from "@/components/Pager";
@@ -97,6 +97,9 @@ function typeBadge(n: Notification) {
 }
 
 export default function NotificationsPage() {
+  // Customers by default. Alerts on our own test / temp-mail accounts live on the
+  // Test tab so they never inflate the real numbers or the sidebar badge.
+  const [audience, setAudience] = useState<"external" | "internal">("external");
   const [type, setType] = useState("all");
   // Unread first: this page exists to be cleared, not browsed.
   const [status, setStatus] = useState("unread");
@@ -109,6 +112,7 @@ export default function NotificationsPage() {
   const [err, setErr] = useState("");
 
   const qs = new URLSearchParams();
+  if (audience === "internal") qs.set("audience", "internal");
   if (type !== "all") qs.set("type", type);
   if (status !== "all") qs.set("status", status);
   if (query) qs.set("search", query);
@@ -116,12 +120,18 @@ export default function NotificationsPage() {
   if (to) qs.set("to", to);
 
   const { data, error, loading: firstLoad, refreshing, refresh } =
-    useCachedFetch<{ notifications?: Notification[]; stats?: Stats }>(
+    useCachedFetch<{ notifications?: Notification[]; stats?: Stats; testUnread?: number | null }>(
       "/api/notifications?" + qs.toString()
     );
 
   const rows = data?.notifications ?? null;
   const stats = data?.stats;
+  // Unread count for the Test tab badge, kept from the last customers-tab load.
+  const [testUnread, setTestUnread] = useState<number | null>(null);
+  React.useEffect(() => {
+    if (typeof data?.testUnread === "number") setTestUnread(data.testUnread);
+    else if (audience === "internal" && stats) setTestUnread(stats.unread ?? 0);
+  }, [data, audience, stats]);
   const paged = usePaged(rows ?? []);
 
   async function mark(body: Record<string, unknown>) {
@@ -153,10 +163,31 @@ export default function NotificationsPage() {
         </div>
         <button
           className="btn"
-          onClick={() => mark({ all: true, read: true })}
+          onClick={() => mark({ all: true, read: true, audience })}
           disabled={busy || !stats?.unread}
         >
           {busy ? <span className="spinner" /> : `Mark all read${stats?.unread ? ` (${stats.unread})` : ""}`}
+        </button>
+      </div>
+
+      <div className="tabs" role="tablist">
+        <button
+          role="tab"
+          aria-selected={audience === "external"}
+          className={`tab ${audience === "external" ? "active" : ""}`}
+          onClick={() => { setAudience("external"); setOpen(null); }}
+        >
+          Customers
+        </button>
+        <button
+          role="tab"
+          aria-selected={audience === "internal"}
+          className={`tab ${audience === "internal" ? "active" : ""}`}
+          onClick={() => { setAudience("internal"); setOpen(null); }}
+          title="Alerts on our own team, temp-mail and dummy test accounts"
+        >
+          Test accounts
+          {testUnread ? <span className="nav-count" style={{ marginLeft: 6 }}>{testUnread > 99 ? "99+" : testUnread}</span> : null}
         </button>
       </div>
 

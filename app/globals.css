@@ -758,3 +758,13 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary)
 /* The search was the widest thing in the row and pushed the filters onto a second
    line; capped so it flexes down instead of forcing a wrap. */
 .filter-search { display: flex; gap: 6px; flex: 0 1 260px; min-width: 150px; }
+
+/* Tabs — Notifications (Customers / Test accounts) and the Test accounts page. */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 0 0 16px; overflow-x: auto; }
+.tab {
+  display: inline-flex; align-items: center; gap: 4px; padding: 8px 14px; margin-bottom: -1px;
+  background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+  font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--text); border-bottom-color: var(--primary); }

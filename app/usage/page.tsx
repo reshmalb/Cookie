@@ -127,10 +127,13 @@ const LEGACY_OPTIONS = [
   { v: "new", label: "New customers" },
 ];
 
+// "all" is the URL default (setParam drops it) and the worker reads a missing
+// audience as real customers only — test / team / temp-mail accounts are hidden
+// unless asked for. They have their own page under "Test accounts".
 const AUDIENCE_OPTIONS = [
-  { v: "all", label: "All accounts" },
-  { v: "external", label: "Real customers only" },
-  { v: "internal", label: "Internal / test only" },
+  { v: "all", label: "Real customers only" },
+  { v: "everyone", label: "Customers + test accounts" },
+  { v: "internal", label: "Test accounts only" },
 ];
 
 function num(n: number) {
@@ -336,7 +339,7 @@ function UsageInner() {
   const platform = params.get("platform") || "all";
   const plans = (params.get("plan") || "").split(",").filter(Boolean);
   const legacy = params.get("legacy") || "all";
-  const audience = params.get("audience") || "all";
+  const audience = (params.get("audience") || "all").replace(/^external$/, "all");
   const env = params.get("env") || "all";
   // Whole quota months back: 0 the one in progress, 1 the one before it.
   const period = params.get("period") || "0";

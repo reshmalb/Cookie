@@ -114,10 +114,13 @@ const STATUS_OPTIONS = [
   { v: "pending", label: "Pending" },
 ];
 
+// "all" is the URL default (setParam drops it) and the worker reads a missing
+// audience as real customers only — test / team / temp-mail accounts are hidden
+// unless asked for. They have their own page under "Test accounts".
 const AUDIENCE_OPTIONS = [
-  { v: "all", label: "All accounts" },
-  { v: "external", label: "Real customers only" },
-  { v: "internal", label: "Internal / test only" },
+  { v: "all", label: "Real customers only" },
+  { v: "everyone", label: "Customers + test accounts" },
+  { v: "internal", label: "Test accounts only" },
 ];
 
 /**
@@ -360,7 +363,7 @@ function UsersInner() {
   // Signup-date window. Empty means all time, which is the default.
   const from = params.get("from") || "";
   const to = params.get("to") || "";
-  const audience = params.get("audience") || "all";
+  const audience = (params.get("audience") || "all").replace(/^external$/, "all");
   const billing = params.get("billing") || "all";
   const legacy = params.get("legacy") || "all";
   const env = params.get("env") || "all";

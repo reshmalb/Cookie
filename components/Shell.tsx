@@ -83,6 +83,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/dpa") ? "active" : ""}`} href="/dpa">
           ✎ DPA requests
         </Link>
+        {/* Our own team / temp-mail / dummy accounts — hidden from the lists above. */}
+        <Link className={`nav-link ${isActive("/test-accounts") ? "active" : ""}`} href="/test-accounts">
+          ⚗ Test accounts
+        </Link>
         {role === "admin" && (
           <Link className={`nav-link ${isActive("/activity") ? "active" : ""}`} href="/activity">
             ☰ Activity log
