@@ -56,7 +56,7 @@ export default function TagAgencyModal({
     setSearching(true);
     setError("");
     try {
-      const res = await fetch(`/api/users?search=${encodeURIComponent(q)}`);
+      const res = await fetch(`/api/users?search=${encodeURIComponent(q)}&audience=everyone`);
       const j = (await res.json()) as { users?: Candidate[]; error?: string };
       if (!res.ok || j.error) throw new Error(j.error || "Search failed");
       setResults(j.users ?? []);

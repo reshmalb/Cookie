@@ -252,13 +252,13 @@ function DetailInner() {
   // billed on the 10th is a third of the way through their allowance on the 20th, not
   // two thirds. The worker returns the window it used on every row.
   const current = useCachedFetch<Payload>(
-    `/api/usage?search=${encodeURIComponent(siteId)}&window=anniversary`
+    `/api/usage?search=${encodeURIComponent(siteId)}&window=anniversary&audience=everyone`
   );
   // Twelve months back, for the history charts. Limits come back null here by design.
   const histFrom = `${monthsAgo(11)}-01`;
   const histTo = new Date().toISOString().slice(0, 10);
   const history = useCachedFetch<Payload>(
-    `/api/usage?search=${encodeURIComponent(siteId)}&from=${histFrom}&to=${histTo}`
+    `/api/usage?search=${encodeURIComponent(siteId)}&from=${histFrom}&to=${histTo}&audience=everyone`
   );
 
   const row = current.data?.rows?.[0] ?? null;
