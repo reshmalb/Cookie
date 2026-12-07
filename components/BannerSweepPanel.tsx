@@ -62,12 +62,10 @@ function fmtWhen(s: string | null) {
 function nextScheduled() {
   const now = new Date();
   const day = now.getUTCDate();
-  const next =
-    day < 1
-      ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
-      : day < 15
-        ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 15))
-        : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const slot = [11, 21].find((d) => day < d);
+  const next = slot
+    ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), slot))
+    : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   return next.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
@@ -176,7 +174,7 @@ export default function BannerSweepPanel({ onFinished }: { onFinished?: () => vo
               <>
                 Fetches every site on this list and re-checks whether the ConsentBit script is still in
                 its <span className="mono">&lt;head&gt;</span>, then marks it live or not live. Runs
-                automatically on the 1st and the 15th — next on {nextScheduled()}.
+                automatically on the 1st, 11th and 21st — next on {nextScheduled()}.
               </>
             )}
           </div>

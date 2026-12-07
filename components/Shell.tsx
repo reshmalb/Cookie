@@ -87,6 +87,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/test-accounts") ? "active" : ""}`} href="/test-accounts">
           ⚗ Test accounts
         </Link>
+        {/* Offer bar shown in the Webflow app and the Framer plugin. */}
+        <Link className={`nav-link ${isActive("/offers") ? "active" : ""}`} href="/offers">
+          ✦ Plugin offers
+        </Link>
         {role === "admin" && (
           <Link className={`nav-link ${isActive("/activity") ? "active" : ""}`} href="/activity">
             ☰ Activity log
