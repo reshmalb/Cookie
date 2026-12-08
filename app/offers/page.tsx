@@ -15,6 +15,7 @@ import { useRole } from "@/components/useRole";
  */
 
 type Platform = "webflow" | "framer";
+type Theme = "plain" | "winter";
 
 interface Offer {
   id: string;
@@ -32,6 +33,12 @@ interface Offer {
   endsAt: string;
   enabled: number;
   state: "live" | "scheduled" | "ended" | "off";
+  theme?: Theme;
+  countdownTo?: string;
+  liveText?: string;
+  preLead?: string;
+  preText?: string;
+  preCtaLabel?: string;
 }
 
 interface Draft {
@@ -49,6 +56,12 @@ interface Draft {
   startsAt: string; // datetime-local value, in this browser's time zone
   endsAt: string;
   enabled: boolean;
+  theme: Theme;
+  countdownTo: string; // datetime-local value, or "" for no countdown
+  liveText: string;
+  preLead: string;
+  preText: string;
+  preCtaLabel: string;
 }
 
 const MAX_IMAGE_BYTES = 300 * 1024;
@@ -97,6 +110,12 @@ function emptyDraft(): Draft {
     startsAt: toLocalInput(start.toISOString()),
     endsAt: toLocalInput(end.toISOString()),
     enabled: true,
+    theme: "plain",
+    countdownTo: "",
+    liveText: "",
+    preLead: "",
+    preText: "",
+    preCtaLabel: "View offer",
   };
 }
 
@@ -116,11 +135,45 @@ function draftFrom(o: Offer): Draft {
     startsAt: toLocalInput(o.startsAt),
     endsAt: toLocalInput(o.endsAt),
     enabled: !!o.enabled,
+    theme: o.theme === "winter" ? "winter" : "plain",
+    countdownTo: o.countdownTo ? toLocalInput(o.countdownTo) : "",
+    liveText: o.liveText || "",
+    preLead: o.preLead || "",
+    preText: o.preText || "",
+    preCtaLabel: o.preCtaLabel || "",
   };
 }
 
 /** The bar as the plugins draw it (same structure as WOfferBar in both plugins). */
-function Preview({ d }: { d: Pick<Draft, "headline" | "code" | "ctaLabel" | "bgColor" | "textColor" | "imageData" | "imageAlt"> }) {
+function WinterPreview({ d, upcoming }: { d: Partial<Omit<Draft, "enabled" | "platforms" | "startsAt" | "endsAt">>; upcoming: boolean }) {
+  const lead = upcoming ? d.preLead : d.headline;
+  const text = upcoming ? d.preText : d.liveText;
+  const cta = upcoming ? d.preCtaLabel || "View offer" : d.ctaLabel || "Upgrade and save";
+  return (
+    <div style={{ width: "100%", minHeight: 48, borderRadius: 8, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: "6px 12px", padding: "6px 16px", boxSizing: "border-box", background: "linear-gradient(90deg,#0656C7 0%,#0777E6 55%,#2A8FF0 100%)" }}>
+      <span style={{ fontSize: 14 }}><b>{lead || "Lead"}</b> {text}</span>
+      {upcoming && (
+        <span style={{ display: "inline-flex", gap: 4 }}>
+          {["02d", "11h", "36m", "08s"].map((t) => (
+            <span key={t} style={{ background: "rgba(2,20,60,.28)", borderRadius: 6, padding: "2px 6px", fontSize: 13, fontWeight: 700 }}>{t}</span>
+          ))}
+        </span>
+      )}
+      <span style={{ background: "#fff", color: "#0656C7", borderRadius: 999, padding: "6px 14px", fontSize: 13, fontWeight: 700 }}>{cta} →</span>
+    </div>
+  );
+}
+
+function Preview({ d }: { d: Pick<Draft, "headline" | "code" | "ctaLabel" | "bgColor" | "textColor" | "imageData" | "imageAlt"> & Partial<Omit<Draft, "enabled" | "platforms" | "startsAt" | "endsAt">> }) {
+  if (d.theme === "winter") {
+    const hasCountdown = !!(d.countdownTo && (d.preLead || d.preText));
+    return (
+      <div style={{ display: "grid", gap: 6 }}>
+        {hasCountdown && <WinterPreview d={d} upcoming />}
+        <WinterPreview d={d} upcoming={false} />
+      </div>
+    );
+  }
   const bg = d.bgColor || DEFAULT_BG;
   const fg = d.textColor || DEFAULT_TEXT;
   const box: React.CSSProperties = {
@@ -198,7 +251,7 @@ export default function OffersPage() {
       const res = await fetch("/api/offers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...draft, startsAt: start.toISOString(), endsAt: end.toISOString() }),
+        body: JSON.stringify({ ...draft, startsAt: start.toISOString(), endsAt: end.toISOString(), countdownTo: draft.countdownTo ? new Date(draft.countdownTo).toISOString() : "" }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -285,7 +338,43 @@ export default function OffersPage() {
                 onChange={(e) => set("endsAt", e.target.value)} />
             </label>
             <label className="field">
-              <span className="lbl">Headline</span>
+              <span className="lbl">Look</span>
+              <select className="input" style={{ width: "100%" }} value={draft.theme} onChange={(e) => set("theme", e.target.value as Theme)}>
+                <option value="plain">Plain bar (colours + optional image)</option>
+                <option value="winter">Winter countdown banner (full width)</option>
+              </select>
+            </label>
+            {draft.theme === "winter" && (
+              <>
+                <label className="field">
+                  <span className="lbl">Countdown to — sale start (optional, between start and end)</span>
+                  <input className="input" style={{ width: "100%" }} type="datetime-local" value={draft.countdownTo}
+                    onChange={(e) => set("countdownTo", e.target.value)} />
+                </label>
+                <label className="field">
+                  <span className="lbl">Before the sale — bold lead</span>
+                  <input className="input" style={{ width: "100%" }} value={draft.preLead} maxLength={40}
+                    onChange={(e) => set("preLead", e.target.value)} placeholder="Year-End Sale:" />
+                </label>
+                <label className="field">
+                  <span className="lbl">Before the sale — text (shown wide panels only)</span>
+                  <input className="input" style={{ width: "100%" }} value={draft.preText} maxLength={80}
+                    onChange={(e) => set("preText", e.target.value)} placeholder="up to 25% off your plan. Starts in" />
+                </label>
+                <label className="field">
+                  <span className="lbl">Before the sale — button</span>
+                  <input className="input" style={{ width: "100%" }} value={draft.preCtaLabel} maxLength={24}
+                    onChange={(e) => set("preCtaLabel", e.target.value)} />
+                </label>
+                <label className="field">
+                  <span className="lbl">Once live — text after the headline</span>
+                  <input className="input" style={{ width: "100%" }} value={draft.liveText} maxLength={80}
+                    onChange={(e) => set("liveText", e.target.value)} placeholder="15% off monthly, 25% off yearly plans" />
+                </label>
+              </>
+            )}
+            <label className="field">
+              <span className="lbl">{draft.theme === "winter" ? "Once live — bold headline" : "Headline"}</span>
               <input className="input" style={{ width: "100%" }} value={draft.headline} maxLength={60}
                 onChange={(e) => set("headline", e.target.value)} placeholder="New Year sale — 25% off" />
             </label>
@@ -304,6 +393,7 @@ export default function OffersPage() {
               <input className="input" style={{ width: "100%" }} value={draft.linkUrl} maxLength={500}
                 onChange={(e) => set("linkUrl", e.target.value)} />
             </label>
+            {draft.theme !== "winter" && <>
             <label className="field">
               <span className="lbl">Background colour</span>
               <input type="color" value={draft.bgColor || DEFAULT_BG} onChange={(e) => set("bgColor", e.target.value)} />
@@ -313,10 +403,10 @@ export default function OffersPage() {
               <span className="lbl">Text colour</span>
               <input type="color" value={draft.textColor || DEFAULT_TEXT} onChange={(e) => set("textColor", e.target.value)} />
               <span className="mono" style={{ marginLeft: 8 }}>{draft.textColor}</span>
-            </label>
+            </label></>}
           </div>
 
-          <div className="field" style={{ marginBottom: 14 }}>
+          {draft.theme !== "winter" && <div className="field" style={{ marginBottom: 14 }}>
             <span className="lbl" style={{ display: "block", fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>
               Image (optional) — replaces the text layout and fills the whole bar. Design it at
               1120 × 80 px, PNG / JPG / WebP / GIF, under 300 KB.
@@ -325,8 +415,8 @@ export default function OffersPage() {
             {draft.imageData && (
               <button className="btn" style={{ marginLeft: 8 }} onClick={() => set("imageData", "")}>Remove image</button>
             )}
-          </div>
-          {draft.imageData && (
+          </div>}
+          {draft.theme !== "winter" && draft.imageData && (
             <label className="field">
               <span className="lbl">Image description for screen readers</span>
               <input className="input" style={{ width: "100%" }} value={draft.imageAlt} maxLength={140}
