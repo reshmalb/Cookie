@@ -268,6 +268,23 @@ export default function OffersPage() {
     }
   }
 
+  // Switch an offer off (removed from the apps within about five minutes) or back on, without opening the form.
+  async function toggle(o: Offer) {
+    const d = draftFrom(o);
+    const res = await fetch("/api/offers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...d, enabled: !o.enabled, startsAt: o.startsAt, endsAt: o.endsAt, countdownTo: o.countdownTo || "" }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      window.alert(body?.error || `Could not update (${res.status}).`);
+      return;
+    }
+    invalidateCache("/api/offers");
+    refresh();
+  }
+
   async function remove(o: Offer) {
     if (!window.confirm(`Delete the offer "${o.name}"? It disappears from the plugins.`)) return;
     const res = await fetch(`/api/offers?id=${encodeURIComponent(o.id)}`, { method: "DELETE" });
@@ -467,6 +484,10 @@ export default function OffersPage() {
                   {isAdmin && (
                     <td style={{ whiteSpace: "nowrap" }}>
                       <button className="btn" onClick={() => { setFormError(""); setDraft(draftFrom(o)); window.scrollTo({ top: 0 }); }}>Edit</button>
+                      <button className="btn" style={{ marginLeft: 6 }} onClick={() => toggle(o)}
+                        title={o.enabled ? "Remove the banner from the apps now (you can switch it back on)" : "Show the banner again"}>
+                        {o.enabled ? "Switch off" : "Switch on"}
+                      </button>
                       <button className="btn danger" style={{ marginLeft: 6 }} onClick={() => remove(o)}>Delete</button>
                     </td>
                   )}
