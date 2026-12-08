@@ -111,7 +111,7 @@ function zonedToIso(v: string, tz: string) {
     const d = new Date(v);
     return Number.isNaN(d.getTime()) ? "" : d.toISOString();
   }
-  const m = /^(d{4})-(d{2})-(d{2})T(d{2}):(d{2})$/.exec(v);
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v);
   if (!m) return "";
   const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
   let t = wall - zoneOffsetMs(tz, wall);
@@ -213,7 +213,7 @@ function GoldPreview({ d }: { d: Partial<Omit<Draft, "enabled" | "platforms" | "
     <div style={{ width: "100%", maxWidth: 640, height: 40, borderRadius: 8, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", gap: 12, padding: "0 10px", boxSizing: "border-box", whiteSpace: "nowrap", color: "#1A1206", background: "linear-gradient(90deg,#F2B233 0%,#FFD978 50%,#F2B233 100%)" }}>
       <b style={{ fontSize: 15, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".03em", overflow: "hidden", textOverflow: "ellipsis" }}>{d.headline || "Headline"}</b>
       {d.liveText && <span style={{ fontSize: 12, padding: "6px 10px", borderRadius: 6, boxShadow: "inset 0 0 0 1.5px rgba(26,18,6,.55)" }}>{d.liveText}</span>}
-      <span style={{ fontSize: 12.5, fontWeight: 600, background: "#0A081B", color: "#fff", padding: "8px 14px", borderRadius: 50 }}>{d.ctaLabel || "Claim offer"} →</span>
+      <span style={{ fontSize: 12.5, fontWeight: 600, background: "#0A081B", color: "#fff", padding: "8px 14px", borderRadius: 50 }}>{(d.ctaLabel || "Claim offer").replace(/\s*(→|->|>)+\s*$/, "")} →</span>
     </div>
   );
 }
