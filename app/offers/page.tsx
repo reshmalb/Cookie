@@ -15,7 +15,6 @@ import { useRole } from "@/components/useRole";
  */
 
 type Platform = "webflow" | "framer";
-type Theme = "plain" | "winter" | "gold";
 
 interface Offer {
   id: string;
@@ -33,12 +32,6 @@ interface Offer {
   endsAt: string;
   enabled: number;
   state: "live" | "scheduled" | "ended" | "off";
-  theme?: Theme;
-  countdownTo?: string;
-  liveText?: string;
-  preLead?: string;
-  preText?: string;
-  preCtaLabel?: string;
 }
 
 interface Draft {
@@ -56,12 +49,6 @@ interface Draft {
   startsAt: string; // datetime-local value, in this browser's time zone
   endsAt: string;
   enabled: boolean;
-  theme: Theme;
-  countdownTo: string; // datetime-local value, or "" for no countdown
-  liveText: string;
-  preLead: string;
-  preText: string;
-  preCtaLabel: string;
 }
 
 const MAX_IMAGE_BYTES = 300 * 1024;
@@ -82,50 +69,6 @@ function toLocalInput(iso: string) {
   if (Number.isNaN(d.getTime())) return "";
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-/** Zones the date fields can be typed in. "local" = this browser's own time zone. */
-const ZONES: { id: string; label: string }[] = [
-  { id: "local", label: "My time (this browser)" },
-  { id: "America/Los_Angeles", label: "US Pacific (Seattle, Los Angeles)" },
-  { id: "America/New_York", label: "US Eastern (New York)" },
-  { id: "Asia/Dubai", label: "Dubai (UTC+4)" },
-  { id: "Asia/Kolkata", label: "India (IST)" },
-  { id: "UTC", label: "UTC" },
-];
-
-/** Offset of `tz` from UTC at the given instant, in ms. */
-function zoneOffsetMs(tz: string, at: number) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", second: "2-digit",
-  }).formatToParts(new Date(at));
-  const g = (t: string) => Number(parts.find((x) => x.type === t)?.value);
-  return Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"), g("second")) - at;
-}
-
-/** A datetime-local value typed in `tz` → the real instant (ISO). "" when it isn't a date. */
-function zonedToIso(v: string, tz: string) {
-  if (!v) return "";
-  if (tz === "local") {
-    const d = new Date(v);
-    return Number.isNaN(d.getTime()) ? "" : d.toISOString();
-  }
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v);
-  if (!m) return "";
-  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-  let t = wall - zoneOffsetMs(tz, wall);
-  t = wall - zoneOffsetMs(tz, t); // second pass settles daylight-saving edges
-  return new Date(t).toISOString();
-}
-
-/** An instant (ISO) → the datetime-local value as it reads in `tz`. */
-function isoToZoned(iso: string, tz: string) {
-  if (!iso) return "";
-  if (tz === "local") return toLocalInput(iso);
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  return new Date(t + zoneOffsetMs(tz, t)).toISOString().slice(0, 16);
 }
 
 function fmt(iso: string) {
@@ -154,12 +97,6 @@ function emptyDraft(): Draft {
     startsAt: toLocalInput(start.toISOString()),
     endsAt: toLocalInput(end.toISOString()),
     enabled: true,
-    theme: "plain",
-    countdownTo: "",
-    liveText: "",
-    preLead: "",
-    preText: "",
-    preCtaLabel: "View offer",
   };
 }
 
@@ -179,56 +116,11 @@ function draftFrom(o: Offer): Draft {
     startsAt: toLocalInput(o.startsAt),
     endsAt: toLocalInput(o.endsAt),
     enabled: !!o.enabled,
-    theme: o.theme === "winter" || o.theme === "gold" ? o.theme : "plain",
-    countdownTo: o.countdownTo ? toLocalInput(o.countdownTo) : "",
-    liveText: o.liveText || "",
-    preLead: o.preLead || "",
-    preText: o.preText || "",
-    preCtaLabel: o.preCtaLabel || "",
   };
 }
 
 /** The bar as the plugins draw it (same structure as WOfferBar in both plugins). */
-function WinterPreview({ d, upcoming }: { d: Partial<Omit<Draft, "enabled" | "platforms" | "startsAt" | "endsAt">>; upcoming: boolean }) {
-  const lead = upcoming ? d.preLead : d.headline;
-  const text = upcoming ? d.preText : d.liveText;
-  const cta = upcoming ? d.preCtaLabel || "View offer" : d.ctaLabel || "Upgrade and save";
-  return (
-    <div style={{ width: "100%", minHeight: 48, borderRadius: 8, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: "6px 12px", padding: "6px 16px", boxSizing: "border-box", background: "linear-gradient(90deg,#0656C7 0%,#0777E6 55%,#2A8FF0 100%)" }}>
-      <span style={{ fontSize: 14 }}><b>{lead || "Lead"}</b> {text}</span>
-      {upcoming && (
-        <span style={{ display: "inline-flex", gap: 4 }}>
-          {["02d", "11h", "36m", "08s"].map((t) => (
-            <span key={t} style={{ background: "rgba(2,20,60,.28)", borderRadius: 6, padding: "2px 6px", fontSize: 13, fontWeight: 700 }}>{t}</span>
-          ))}
-        </span>
-      )}
-      <span style={{ background: "#fff", color: "#0656C7", borderRadius: 999, padding: "6px 14px", fontSize: 13, fontWeight: 700 }}>{cta} →</span>
-    </div>
-  );
-}
-
-function GoldPreview({ d }: { d: Partial<Omit<Draft, "enabled" | "platforms" | "startsAt" | "endsAt">> }) {
-  return (
-    <div style={{ width: "100%", maxWidth: 640, height: 40, borderRadius: 8, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", gap: 12, padding: "0 10px", boxSizing: "border-box", whiteSpace: "nowrap", color: "#1A1206", background: "linear-gradient(90deg,#F2B233 0%,#FFD978 50%,#F2B233 100%)" }}>
-      <b style={{ fontSize: 15, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".03em", overflow: "hidden", textOverflow: "ellipsis" }}>{d.headline || "Headline"}</b>
-      {d.liveText && <span style={{ fontSize: 12, padding: "6px 10px", borderRadius: 6, boxShadow: "inset 0 0 0 1.5px rgba(26,18,6,.55)" }}>{d.liveText}</span>}
-      <span style={{ fontSize: 12.5, fontWeight: 600, background: "#0A081B", color: "#fff", padding: "8px 14px", borderRadius: 50 }}>{(d.ctaLabel || "Claim offer").replace(/\s*(→|->|>)+\s*$/, "")} →</span>
-    </div>
-  );
-}
-
-function Preview({ d }: { d: Pick<Draft, "headline" | "code" | "ctaLabel" | "bgColor" | "textColor" | "imageData" | "imageAlt"> & Partial<Omit<Draft, "enabled" | "platforms" | "startsAt" | "endsAt">> }) {
-  if (d.theme === "gold") return <GoldPreview d={d} />;
-  if (d.theme === "winter") {
-    const hasCountdown = !!(d.countdownTo && (d.preLead || d.preText));
-    return (
-      <div style={{ display: "grid", gap: 6 }}>
-        {hasCountdown && <WinterPreview d={d} upcoming />}
-        <WinterPreview d={d} upcoming={false} />
-      </div>
-    );
-  }
+function Preview({ d }: { d: Pick<Draft, "headline" | "code" | "ctaLabel" | "bgColor" | "textColor" | "imageData" | "imageAlt"> }) {
   const bg = d.bgColor || DEFAULT_BG;
   const fg = d.textColor || DEFAULT_TEXT;
   const box: React.CSSProperties = {
@@ -272,28 +164,6 @@ export default function OffersPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  const [tz, setTz] = useState("local");
-
-  // Changing the zone keeps the same moments and shows them as they read in the new zone.
-  function changeZone(next: string) {
-    setDraft((d) => d ? {
-      ...d,
-      startsAt: isoToZoned(zonedToIso(d.startsAt, tz), next),
-      endsAt: isoToZoned(zonedToIso(d.endsAt, tz), next),
-      countdownTo: isoToZoned(zonedToIso(d.countdownTo, tz), next),
-    } : d);
-    setTz(next);
-  }
-  // Under a date field: what the typed value means in the viewer's own time, and in UTC.
-  const asMine = (v: string) => {
-    const iso = zonedToIso(v, tz);
-    if (!iso || tz === "local") return null;
-    return (
-      <span className="muted" style={{ display: "block", fontSize: 12, marginTop: 4 }}>
-        = {new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} your time · {iso.slice(0, 16).replace("T", " ")} UTC
-      </span>
-    );
-  };
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
 
@@ -317,8 +187,8 @@ export default function OffersPage() {
   async function save() {
     if (!draft) return;
     setFormError("");
-    const start = new Date(zonedToIso(draft.startsAt, tz));
-    const end = new Date(zonedToIso(draft.endsAt, tz));
+    const start = new Date(draft.startsAt);
+    const end = new Date(draft.endsAt);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
       setFormError("Set both a start and an end date.");
       return;
@@ -328,7 +198,7 @@ export default function OffersPage() {
       const res = await fetch("/api/offers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...draft, startsAt: start.toISOString(), endsAt: end.toISOString(), countdownTo: zonedToIso(draft.countdownTo, tz) }),
+        body: JSON.stringify({ ...draft, startsAt: start.toISOString(), endsAt: end.toISOString() }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -343,23 +213,6 @@ export default function OffersPage() {
     } finally {
       setSaving(false);
     }
-  }
-
-  // Switch an offer off (removed from the apps within about five minutes) or back on, without opening the form.
-  async function toggle(o: Offer) {
-    const d = draftFrom(o);
-    const res = await fetch("/api/offers", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...d, enabled: !o.enabled, startsAt: o.startsAt, endsAt: o.endsAt, countdownTo: o.countdownTo || "" }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      window.alert(body?.error || `Could not update (${res.status}).`);
-      return;
-    }
-    invalidateCache("/api/offers");
-    refresh();
   }
 
   async function remove(o: Offer) {
@@ -389,7 +242,7 @@ export default function OffersPage() {
           </p>
         </div>
         {isAdmin && !draft && (
-          <button className="btn primary" onClick={() => { setFormError(""); setTz("local"); setDraft(emptyDraft()); }}>
+          <button className="btn primary" onClick={() => { setFormError(""); setDraft(emptyDraft()); }}>
             New offer
           </button>
         )}
@@ -422,78 +275,25 @@ export default function OffersPage() {
               </label>
             </div>
             <label className="field">
-              <span className="lbl">Type the dates below in</span>
-              <select className="input" style={{ width: "100%" }} value={tz} onChange={(e) => changeZone(e.target.value)}>
-                {ZONES.map((z) => <option key={z.id} value={z.id}>{z.label}</option>)}
-              </select>
-            </label>
-            <label className="field">
               <span className="lbl">Starts</span>
               <input className="input" style={{ width: "100%" }} type="datetime-local" value={draft.startsAt}
                 onChange={(e) => set("startsAt", e.target.value)} />
-              {asMine(draft.startsAt)}
             </label>
             <label className="field">
-              <span className="lbl">Ends (removed from the plugins at this time)</span>
+              <span className="lbl">Ends (removed from the plugins at this time, your local time)</span>
               <input className="input" style={{ width: "100%" }} type="datetime-local" value={draft.endsAt}
                 onChange={(e) => set("endsAt", e.target.value)} />
-              {asMine(draft.endsAt)}
             </label>
             <label className="field">
-              <span className="lbl">Look</span>
-              <select className="input" style={{ width: "100%" }} value={draft.theme} onChange={(e) => set("theme", e.target.value as Theme)}>
-                <option value="plain">Plain bar (colours + optional image)</option>
-                <option value="winter">Winter countdown banner (snow + timer)</option>
-                <option value="gold">Gold sale bar (rising letters + chip)</option>
-              </select>
-            </label>
-            {draft.theme === "winter" && (
-              <>
-                <label className="field">
-                  <span className="lbl">Countdown to — sale start (optional, between start and end)</span>
-                  <input className="input" style={{ width: "100%" }} type="datetime-local" value={draft.countdownTo}
-                    onChange={(e) => set("countdownTo", e.target.value)} />
-                  {asMine(draft.countdownTo)}
-                </label>
-                <label className="field">
-                  <span className="lbl">Before the sale — bold lead</span>
-                  <input className="input" style={{ width: "100%" }} value={draft.preLead} maxLength={40}
-                    onChange={(e) => set("preLead", e.target.value)} placeholder="Year-End Sale:" />
-                </label>
-                <label className="field">
-                  <span className="lbl">Before the sale — text (shown wide panels only)</span>
-                  <input className="input" style={{ width: "100%" }} value={draft.preText} maxLength={80}
-                    onChange={(e) => set("preText", e.target.value)} placeholder="up to 25% off your plan. Starts in" />
-                </label>
-                <label className="field">
-                  <span className="lbl">Before the sale — button</span>
-                  <input className="input" style={{ width: "100%" }} value={draft.preCtaLabel} maxLength={24}
-                    onChange={(e) => set("preCtaLabel", e.target.value)} />
-                </label>
-                <label className="field">
-                  <span className="lbl">Once live — text after the headline</span>
-                  <input className="input" style={{ width: "100%" }} value={draft.liveText} maxLength={80}
-                    onChange={(e) => set("liveText", e.target.value)} placeholder="15% off monthly, 25% off yearly plans" />
-                </label>
-              </>
-            )}
-            {draft.theme === "gold" && (
-              <label className="field">
-                <span className="lbl">Chip text (outlined, next to the headline; optional)</span>
-                <input className="input" style={{ width: "100%" }} value={draft.liveText} maxLength={80}
-                  onChange={(e) => set("liveText", e.target.value)} placeholder="15% monthly · 25% yearly" />
-              </label>
-            )}
-            <label className="field">
-              <span className="lbl">{draft.theme === "winter" ? "Once live — bold headline" : "Headline"}</span>
+              <span className="lbl">Headline</span>
               <input className="input" style={{ width: "100%" }} value={draft.headline} maxLength={60}
-                onChange={(e) => set("headline", e.target.value)} placeholder={draft.theme === "gold" ? "Year-End Sale · Up to 25% off" : "New Year sale — 25% off"} />
+                onChange={(e) => set("headline", e.target.value)} placeholder="New Year sale — 25% off" />
             </label>
-            {draft.theme === "plain" && <label className="field">
+            <label className="field">
               <span className="lbl">Coupon code shown (optional)</span>
               <input className="input" style={{ width: "100%" }} value={draft.code} maxLength={24}
                 onChange={(e) => set("code", e.target.value.toUpperCase())} placeholder="NY25OFF" />
-            </label>}
+            </label>
             <label className="field">
               <span className="lbl">Button label</span>
               <input className="input" style={{ width: "100%" }} value={draft.ctaLabel} maxLength={24}
@@ -504,7 +304,6 @@ export default function OffersPage() {
               <input className="input" style={{ width: "100%" }} value={draft.linkUrl} maxLength={500}
                 onChange={(e) => set("linkUrl", e.target.value)} />
             </label>
-            {draft.theme === "plain" && <>
             <label className="field">
               <span className="lbl">Background colour</span>
               <input type="color" value={draft.bgColor || DEFAULT_BG} onChange={(e) => set("bgColor", e.target.value)} />
@@ -514,10 +313,10 @@ export default function OffersPage() {
               <span className="lbl">Text colour</span>
               <input type="color" value={draft.textColor || DEFAULT_TEXT} onChange={(e) => set("textColor", e.target.value)} />
               <span className="mono" style={{ marginLeft: 8 }}>{draft.textColor}</span>
-            </label></>}
+            </label>
           </div>
 
-          {draft.theme === "plain" && <div className="field" style={{ marginBottom: 14 }}>
+          <div className="field" style={{ marginBottom: 14 }}>
             <span className="lbl" style={{ display: "block", fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>
               Image (optional) — replaces the text layout and fills the whole bar. Design it at
               1120 × 80 px, PNG / JPG / WebP / GIF, under 300 KB.
@@ -526,8 +325,8 @@ export default function OffersPage() {
             {draft.imageData && (
               <button className="btn" style={{ marginLeft: 8 }} onClick={() => set("imageData", "")}>Remove image</button>
             )}
-          </div>}
-          {draft.theme === "plain" && draft.imageData && (
+          </div>
+          {draft.imageData && (
             <label className="field">
               <span className="lbl">Image description for screen readers</span>
               <input className="input" style={{ width: "100%" }} value={draft.imageAlt} maxLength={140}
@@ -577,11 +376,7 @@ export default function OffersPage() {
                   <td style={{ minWidth: 280 }}><Preview d={o} /></td>
                   {isAdmin && (
                     <td style={{ whiteSpace: "nowrap" }}>
-                      <button className="btn" onClick={() => { setFormError(""); setTz("local"); setDraft(draftFrom(o)); window.scrollTo({ top: 0 }); }}>Edit</button>
-                      <button className="btn" style={{ marginLeft: 6 }} onClick={() => toggle(o)}
-                        title={o.enabled ? "Remove the banner from the apps now (you can switch it back on)" : "Show the banner again"}>
-                        {o.enabled ? "Switch off" : "Switch on"}
-                      </button>
+                      <button className="btn" onClick={() => { setFormError(""); setDraft(draftFrom(o)); window.scrollTo({ top: 0 }); }}>Edit</button>
                       <button className="btn danger" style={{ marginLeft: 6 }} onClick={() => remove(o)}>Delete</button>
                     </td>
                   )}

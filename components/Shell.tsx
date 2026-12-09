@@ -80,6 +80,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className={`nav-link ${isActive("/transactions") ? "active" : ""}`} href="/transactions">
           ⟲ Transactions
         </Link>
+        {/* End-of-Year sale: who asked for a discount code (monthly / yearly), with export. */}
+        <Link className={`nav-link ${isActive("/eoy-leads") ? "active" : ""}`} href="/eoy-leads">
+          ❄ EOY Leads
+        </Link>
         <Link className={`nav-link ${isActive("/dpa") ? "active" : ""}`} href="/dpa">
           ✎ DPA requests
         </Link>
