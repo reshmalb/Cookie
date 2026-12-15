@@ -11,7 +11,7 @@ export const runtime = "edge";
  */
 const EXPORT_LIMIT = 5000;
 
-interface CodeEntry { code: string | null; createdAt: string | null; codeMissing: boolean; redeemedAt?: string | null; subscriptionStatus?: string | null; redeemedPlan?: string | null; emailSentAt?: string | null }
+interface CodeEntry { code: string | null; createdAt: string | null; codeMissing: boolean; redeemedAt?: string | null; subscriptionStatus?: string | null; redeemedPlan?: string | null; emailSentAt?: string | null; reminderSentAt?: string | null }
 interface Lead {
   email: string;
   name: string | null;
@@ -50,6 +50,8 @@ const COLUMNS: Column<Lead>[] = [
   ["Yearly redeemed", (r) => (r.yearly ? (r.yearly.redeemedAt ? "Yes " + day(r.yearly.redeemedAt) : "No") : "")],
   ["Yearly plan", (r) => r.yearly?.redeemedPlan ?? ""],
   ["Yearly subscription", (r) => r.yearly?.subscriptionStatus ?? ""],
+  ["Monthly reminder sent", (r) => ((v: string | null | undefined) => (!v ? "" : v.startsWith("skipped:") ? "skipped (" + v.slice(8) + ")" : day(v)))(r.monthly?.reminderSentAt)],
+  ["Yearly reminder sent", (r) => ((v: string | null | undefined) => (!v ? "" : v.startsWith("skipped:") ? "skipped (" + v.slice(8) + ")" : day(v)))(r.yearly?.reminderSentAt)],
   ["First requested", (r) => day(r.firstAt)],
   ["Last requested", (r) => day(r.lastAt)],
   ["Account type", (r) => (r.testReason ? `Test / internal (${REASON_LABEL[r.testReason] ?? r.testReason})` : "Real customer")],

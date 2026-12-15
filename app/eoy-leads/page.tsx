@@ -21,6 +21,8 @@ interface CodeEntry {
   subscriptionStatus?: string | null;
   redeemedPlan?: string | null;
   emailSentAt?: string | null;
+  /** ISO time the 10-day reminder went out, or "skipped:<reason>". Same on both codes of a lead. */
+  reminderSentAt?: string | null;
 }
 
 interface Lead {
@@ -126,6 +128,20 @@ function MailLine({ entry }: { entry: CodeEntry }) {
   return <div className="muted" style={{ fontSize: 12 }} title="Sent before this was tracked, or the send failed">Not recorded</div>;
 }
 
+/** The 10-day reminder for one code (monthly and yearly are separate emails). */
+function ReminderLine({ entry }: { entry: CodeEntry }) {
+  const v = entry.reminderSentAt || null;
+  if (v && v.startsWith("skipped:")) {
+    return <div className="muted" style={{ fontSize: 12 }} title="Not sent: the address is unsubscribed or muted">Skipped · {v.slice(8)}</div>;
+  }
+  if (v) return <div style={{ fontSize: 12, whiteSpace: "nowrap" }}>Yes · {fmtDay(v)}</div>;
+  if (entry.redeemedAt) return <div className="muted" style={{ fontSize: 12 }} title="Code already used, no reminder needed">Not needed</div>;
+  if (!entry.emailSentAt) return <div className="muted" style={{ fontSize: 12 }}>No</div>;
+  const due = new Date(String(entry.emailSentAt).replace(" ", "T") + (String(entry.emailSentAt).includes("Z") ? "" : "Z"));
+  due.setDate(due.getDate() + 10);
+  return <div className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }} title="Goes out 10 days after the code email">Due {fmtDay(due.toISOString())}</div>;
+}
+
 /** Whether one code was used, and where that subscription stands now. */
 function RedeemedLine({ entry }: { entry: CodeEntry }) {
   if (!entry.redeemedAt) return <div className="muted" style={{ fontSize: 12 }}>No</div>;
@@ -155,6 +171,7 @@ function EoyLeadsInner() {
     planKnown?: boolean;
     redemptionKnown?: boolean;
     emailKnown?: boolean;
+    reminderKnown?: boolean;
   }>("/api/eoy-leads?" + params.toString());
 
   const rows = data?.leads ?? [];
@@ -162,6 +179,7 @@ function EoyLeadsInner() {
   const paged = usePaged(rows);
   const redemptionKnown = !!data?.redemptionKnown;
   const emailKnown = !!data?.emailKnown;
+  const reminderKnown = !!data?.reminderKnown;
 
   function setParam(key: string, value: string) {
     const qs = new URLSearchParams(params.toString());
@@ -279,6 +297,7 @@ function EoyLeadsInner() {
                   <th>Monthly / Yearly</th>
                   <th>Requested</th>
                   {emailKnown && <th>Mail sent</th>}
+                  {reminderKnown && <th title="Reminder email, 10 days after the code email if the code was not used">Reminder sent</th>}
                   {redemptionKnown && <th>Redeemed</th>}
                 </tr>
               </thead>
@@ -323,6 +342,12 @@ function EoyLeadsInner() {
                         </div>
                       </td>
                     )}
+                    {reminderKnown && <td>
+                        <div style={{ display: "grid", gap: 4 }}>
+                          {l.monthly && <ReminderLine entry={l.monthly} />}
+                          {l.yearly && <ReminderLine entry={l.yearly} />}
+                        </div>
+                      </td>}
                     {redemptionKnown && (
                       <td>
                         <div style={{ display: "grid", gap: 4 }}>
