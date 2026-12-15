@@ -17,6 +17,10 @@ interface CodeEntry {
   code: string | null;
   createdAt: string | null;
   codeMissing: boolean;
+  redeemedAt?: string | null;
+  subscriptionStatus?: string | null;
+  redeemedPlan?: string | null;
+  emailSentAt?: string | null;
 }
 
 interface Lead {
@@ -41,6 +45,7 @@ interface Stats {
   noCode?: number;
   real?: number;
   test?: number;
+  redeemed?: number;
 }
 
 /** Why an account counts as test / internal — same labels as the Test accounts page. */
@@ -63,6 +68,21 @@ const BILLING_OPTIONS = [
   { v: "yearly", label: "Yearly only" },
   { v: "both", label: "Asked for both" },
 ];
+
+const REDEEMED_OPTIONS = [
+  { v: "all", label: "Redeemed or not" },
+  { v: "yes", label: "Redeemed" },
+  { v: "no", label: "Not redeemed" },
+];
+
+const STATUS_LABEL: Record<string, string> = {
+  active: "active",
+  trialing: "on trial",
+  past_due: "payment overdue",
+  canceled: "canceled",
+  cancelled: "canceled",
+  unpaid: "unpaid",
+};
 
 function fmtDay(s: string | null) {
   if (!s) return "—";
@@ -99,6 +119,25 @@ function CodeLine({ label, entry }: { label: string; entry: CodeEntry }) {
   );
 }
 
+/** Whether the code email was sent. Rows from before this was recorded show "Not recorded". */
+function MailLine({ entry }: { entry: CodeEntry }) {
+  if (entry.emailSentAt) return <div style={{ fontSize: 12, whiteSpace: "nowrap" }}>Yes · {fmtDay(entry.emailSentAt)}</div>;
+  if (!entry.code) return <div className="muted" style={{ fontSize: 12 }}>No</div>;
+  return <div className="muted" style={{ fontSize: 12 }} title="Sent before this was tracked, or the send failed">Not recorded</div>;
+}
+
+/** Whether one code was used, and where that subscription stands now. */
+function RedeemedLine({ entry }: { entry: CodeEntry }) {
+  if (!entry.redeemedAt) return <div className="muted" style={{ fontSize: 12 }}>No</div>;
+  const s = entry.subscriptionStatus;
+  return (
+    <div style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+      Yes{entry.redeemedPlan ? ` · ${cap(entry.redeemedPlan)}` : ""} · {fmtDay(entry.redeemedAt)}
+      {s && <span className="muted"> · {STATUS_LABEL[s] || s}</span>}
+    </div>
+  );
+}
+
 function EoyLeadsInner() {
   const router = useRouter();
   const params = useSearchParams();
@@ -106,6 +145,7 @@ function EoyLeadsInner() {
   const from = params.get("from") || "";
   const to = params.get("to") || "";
   const show = params.get("show") || "real";
+  const redeemed = params.get("redeemed") || "all";
   const [search, setSearch] = useState(params.get("search") || "");
 
   const { data, error, loading, refreshing, refresh } = useCachedFetch<{
@@ -113,11 +153,15 @@ function EoyLeadsInner() {
     stats?: Stats;
     truncated?: boolean;
     planKnown?: boolean;
+    redemptionKnown?: boolean;
+    emailKnown?: boolean;
   }>("/api/eoy-leads?" + params.toString());
 
   const rows = data?.leads ?? [];
   const stats = data?.stats ?? {};
   const paged = usePaged(rows);
+  const redemptionKnown = !!data?.redemptionKnown;
+  const emailKnown = !!data?.emailKnown;
 
   function setParam(key: string, value: string) {
     const qs = new URLSearchParams(params.toString());
@@ -134,7 +178,7 @@ function EoyLeadsInner() {
   }
 
   const activeFilters =
-    (billing !== "all" ? 1 : 0) + (from || to ? 1 : 0) + (show !== "real" ? 1 : 0) + (params.get("search") ? 1 : 0);
+    (billing !== "all" ? 1 : 0) + (redeemed !== "all" ? 1 : 0) + (from || to ? 1 : 0) + (show !== "real" ? 1 : 0) + (params.get("search") ? 1 : 0);
 
   // Same pattern as the other exports: re-run server-side with the current filters.
   const exportHref = "/api/eoy-leads/export?" + params.toString();
@@ -167,11 +211,20 @@ function EoyLeadsInner() {
         />
       </div>
 
+      {redemptionKnown && (
+        <p className="muted">{stats.redeemed ?? 0} of the leads listed have redeemed a code.</p>
+      )}
+
       <div className="filter-bar">
         <DateRange from={from} to={to} onChange={setRange} allowClear label="Requested" />
         <select className="select" value={billing} onChange={(e) => setParam("billing", e.target.value)}>
           {BILLING_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
+        {redemptionKnown && (
+          <select className="select" value={redeemed} onChange={(e) => setParam("redeemed", e.target.value)}>
+            {REDEEMED_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+          </select>
+        )}
         <select className="select" value={show} onChange={(e) => setParam("show", e.target.value === "real" ? "" : e.target.value)}>
           {SHOW_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
         </select>
@@ -225,6 +278,8 @@ function EoyLeadsInner() {
                   <th title="The plan picked on the form. Empty for requests made before this was recorded.">Plan</th>
                   <th>Monthly / Yearly</th>
                   <th>Requested</th>
+                  {emailKnown && <th>Mail sent</th>}
+                  {redemptionKnown && <th>Redeemed</th>}
                 </tr>
               </thead>
               <tbody>
@@ -260,6 +315,22 @@ function EoyLeadsInner() {
                         fmtDay(l.lastAt)
                       )}
                     </td>
+                    {emailKnown && (
+                      <td>
+                        <div style={{ display: "grid", gap: 4 }}>
+                          {l.monthly && <MailLine entry={l.monthly} />}
+                          {l.yearly && <MailLine entry={l.yearly} />}
+                        </div>
+                      </td>
+                    )}
+                    {redemptionKnown && (
+                      <td>
+                        <div style={{ display: "grid", gap: 4 }}>
+                          {l.monthly && <RedeemedLine entry={l.monthly} />}
+                          {l.yearly && <RedeemedLine entry={l.yearly} />}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

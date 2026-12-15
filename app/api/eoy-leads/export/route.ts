@@ -11,7 +11,7 @@ export const runtime = "edge";
  */
 const EXPORT_LIMIT = 5000;
 
-interface CodeEntry { code: string | null; createdAt: string | null; codeMissing: boolean }
+interface CodeEntry { code: string | null; createdAt: string | null; codeMissing: boolean; redeemedAt?: string | null; subscriptionStatus?: string | null; redeemedPlan?: string | null; emailSentAt?: string | null }
 interface Lead {
   email: string;
   name: string | null;
@@ -42,6 +42,14 @@ const COLUMNS: Column<Lead>[] = [
   ["Monthly requested", (r) => day(r.monthly?.createdAt ?? null)],
   ["Yearly code", (r) => r.yearly?.code ?? (r.yearly ? "(not created)" : "")],
   ["Yearly requested", (r) => day(r.yearly?.createdAt ?? null)],
+  ["Monthly mail sent", (r) => (r.monthly ? (r.monthly.emailSentAt ? day(r.monthly.emailSentAt) : "not recorded") : "")],
+  ["Monthly redeemed", (r) => (r.monthly ? (r.monthly.redeemedAt ? "Yes " + day(r.monthly.redeemedAt) : "No") : "")],
+  ["Monthly plan", (r) => r.monthly?.redeemedPlan ?? ""],
+  ["Monthly subscription", (r) => r.monthly?.subscriptionStatus ?? ""],
+  ["Yearly mail sent", (r) => (r.yearly ? (r.yearly.emailSentAt ? day(r.yearly.emailSentAt) : "not recorded") : "")],
+  ["Yearly redeemed", (r) => (r.yearly ? (r.yearly.redeemedAt ? "Yes " + day(r.yearly.redeemedAt) : "No") : "")],
+  ["Yearly plan", (r) => r.yearly?.redeemedPlan ?? ""],
+  ["Yearly subscription", (r) => r.yearly?.subscriptionStatus ?? ""],
   ["First requested", (r) => day(r.firstAt)],
   ["Last requested", (r) => day(r.lastAt)],
   ["Account type", (r) => (r.testReason ? `Test / internal (${REASON_LABEL[r.testReason] ?? r.testReason})` : "Real customer")],
@@ -59,6 +67,7 @@ export async function GET(req: NextRequest) {
       from: searchParams.get("from") || undefined,
       to: searchParams.get("to") || undefined,
       show: searchParams.get("show") || undefined,
+      redeemed: searchParams.get("redeemed") || undefined,
       limit: String(EXPORT_LIMIT),
     },
   });

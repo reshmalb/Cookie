@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
       from: searchParams.get("from") || undefined,
       to: searchParams.get("to") || undefined,
       show: searchParams.get("show") || undefined,
+      redeemed: searchParams.get("redeemed") || undefined,
     },
   });
   return NextResponse.json(r.data, { status: r.status });

@@ -10,8 +10,8 @@ import { useRole } from "@/components/useRole";
  *
  * The plugins ask the backend for the current offer each time they open, so an
  * offer made here appears, changes and ends without a new plugin release. An offer
- * is plain content — text, two colours, a link, one image — never HTML: the plugins
- * draw it with their own fixed layout.
+ * is plain content — text, two colours, a link, one image and the choice of a built-in
+ * animation — never HTML: the plugins draw it with their own fixed layout.
  */
 
 type Platform = "webflow" | "framer";
@@ -28,6 +28,7 @@ interface Offer {
   textColor: string;
   imageData: string;
   imageAlt: string;
+  effect?: string | null;
   startsAt: string;
   endsAt: string;
   enabled: number;
@@ -46,6 +47,7 @@ interface Draft {
   textColor: string;
   imageData: string;
   imageAlt: string;
+  effect: string; // "" or "frost"
   startsAt: string; // datetime-local value, in this browser's time zone
   endsAt: string;
   enabled: boolean;
@@ -55,6 +57,9 @@ const MAX_IMAGE_BYTES = 300 * 1024;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const DEFAULT_BG = "#E6FF7A";
 const DEFAULT_TEXT = "#0B0B1A";
+/** Colours of the web app dashboard's blue sale bar. */
+const FROST_BG = "#0656C7";
+const FROST_TEXT = "#FFFFFF";
 
 const STATE: Record<Offer["state"], { label: string; cls: string; title: string }> = {
   live: { label: "live", cls: "ok", title: "Showing in the plugins now" },
@@ -90,10 +95,11 @@ function emptyDraft(): Draft {
     code: "",
     ctaLabel: "Claim Offer →",
     linkUrl: "https://www.consentbit.com/pricing",
-    bgColor: DEFAULT_BG,
-    textColor: DEFAULT_TEXT,
+    bgColor: FROST_BG,
+    textColor: FROST_TEXT,
     imageData: "",
     imageAlt: "",
+    effect: "frost",
     startsAt: toLocalInput(start.toISOString()),
     endsAt: toLocalInput(end.toISOString()),
     enabled: true,
@@ -113,6 +119,7 @@ function draftFrom(o: Offer): Draft {
     textColor: o.textColor || DEFAULT_TEXT,
     imageData: o.imageData || "",
     imageAlt: o.imageAlt || "",
+    effect: o.effect === "frost" ? "frost" : "",
     startsAt: toLocalInput(o.startsAt),
     endsAt: toLocalInput(o.endsAt),
     enabled: !!o.enabled,
@@ -120,13 +127,16 @@ function draftFrom(o: Offer): Draft {
 }
 
 /** The bar as the plugins draw it (same structure as WOfferBar in both plugins). */
-function Preview({ d }: { d: Pick<Draft, "headline" | "code" | "ctaLabel" | "bgColor" | "textColor" | "imageData" | "imageAlt"> }) {
+function Preview({ d }: { d: Pick<Draft, "headline" | "code" | "ctaLabel" | "bgColor" | "textColor" | "imageData" | "imageAlt"> & { effect?: string | null } }) {
   const bg = d.bgColor || DEFAULT_BG;
   const fg = d.textColor || DEFAULT_TEXT;
   const box: React.CSSProperties = {
     width: "100%", maxWidth: 560, height: 40, borderRadius: 8, overflow: "hidden",
     display: "flex", alignItems: "center", justifyContent: "center", gap: 12,
-    background: bg, color: fg, padding: d.imageData ? 0 : "0 6px 0 12px", whiteSpace: "nowrap",
+    background: d.effect === "frost"
+      ? `linear-gradient(90deg, ${bg} 0%, color-mix(in srgb, ${bg} 78%, #4DB2FF) 55%, color-mix(in srgb, ${bg} 55%, #4DB2FF) 100%)`
+      : bg,
+    color: fg, padding: d.imageData ? 0 : "0 6px 0 12px", whiteSpace: "nowrap",
   };
   if (d.imageData) {
     return (
@@ -138,7 +148,7 @@ function Preview({ d }: { d: Pick<Draft, "headline" | "code" | "ctaLabel" | "bgC
   }
   return (
     <div style={box}>
-      <b style={{ fontSize: 14, textTransform: "uppercase", letterSpacing: ".02em", overflow: "hidden", textOverflow: "ellipsis" }}>
+      <b style={{ fontSize: 14, textTransform: d.effect === "frost" ? "none" : "uppercase", letterSpacing: ".02em", overflow: "hidden", textOverflow: "ellipsis" }}>
         {d.headline || "Headline"}
       </b>
       {d.code && (
@@ -333,6 +343,24 @@ export default function OffersPage() {
                 onChange={(e) => set("imageAlt", e.target.value)} placeholder="New Year sale, 25% off with code NY25OFF" />
             </label>
           )}
+
+          <label style={{ display: "block", marginBottom: 14 }}>
+            <input
+              type="checkbox"
+              checked={draft.effect === "frost"}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setDraft((d) => (d ? {
+                  ...d,
+                  effect: on ? "frost" : "",
+                  bgColor: on ? FROST_BG : DEFAULT_BG,
+                  textColor: on ? FROST_TEXT : DEFAULT_TEXT,
+                } : d));
+              }}
+            />{" "}
+            Frozen burst animation (as on the dashboard): the bar starts frozen, shatters once when the
+            plugin opens, then stays blue with falling snow. The preview above does not animate.
+          </label>
 
           <label style={{ display: "block", marginBottom: 14 }}>
             <input type="checkbox" checked={draft.enabled} onChange={(e) => set("enabled", e.target.checked)} /> Switched on
